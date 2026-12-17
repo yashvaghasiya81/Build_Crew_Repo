@@ -42,8 +42,16 @@ docker compose up postgres redis
 
 - Allow inbound firewall rules for ports `5432` and `6379` on this machine
 - Find your LAN IP: `ipconfig` → IPv4 address under the WiFi adapter — share it with the team
-- Once Phase 1/2 implementation exists: run DB migrations once, then seed synthetic data once,
-  against this DB — not per person
+- Run DB migrations once, against this DB — not per person. This also creates the `rag_app`
+  and `rag_reader` roles (no superuser rights, so row-level security applies to them):
+  ```
+  $env:MIGRATION_DATABASE_URL = "postgresql://rag_owner:changeme@localhost:5432/rag_assistant"
+  $env:RAG_APP_PASSWORD = "changeme"
+  uv run alembic upgrade head
+  ```
+- Database accounts: `rag_owner` is the superuser, for migrations and pgAdmin only. The app
+  and teammates connect as `rag_app`, which sees no rows until a request sets its user.
+- Seed synthetic data once (Phase 2), against this DB.
 
 The host can also run their own `api`/`worker`/`web` locally with a plain `docker compose up`
 (it reuses the same `postgres`/`redis` containers for its own dev work).

@@ -44,6 +44,9 @@ packages = ["src/rag"]
 line-length = 100
 src = ["src", "tests"]
 
+[tool.ruff.lint.isort]
+known-first-party = ["rag", "tests"]
+
 [tool.mypy]
 python_version = "3.12"
 strict = true
@@ -51,7 +54,9 @@ mypy_path = "src"
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
+pythonpath = ["."]
 asyncio_mode = "auto"
+asyncio_default_fixture_loop_scope = "function"
 
 [build-system]
 requires = ["hatchling"]
