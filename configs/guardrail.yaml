@@ -1,0 +1,11 @@
+# Entity categories checked on input (prompt injection) and output (Presidio).
+input:
+  prompt_injection_check: true
+
+output:
+  mask:
+    - PII
+    - FINANCIAL
+    - SECRETS
+  block:
+    - SECRETS

@@ -1,0 +1,9 @@
+# Enabled ingestion connectors. Local only for the MVP; gdrive/s3 come after the demo.
+connectors:
+  local:
+    enabled: true
+    root: data/raw
+  gdrive:
+    enabled: false
+  s3:
+    enabled: false
