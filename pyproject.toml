@@ -36,6 +36,9 @@ dev = [
     "httpx>=0.28",
 ]
 
+[tool.hatch.build.targets.wheel]
+packages = ["src/rag"]
+
 [tool.ruff]
 line-length = 100
 src = ["src", "tests"]
