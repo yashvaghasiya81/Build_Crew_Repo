@@ -8,12 +8,15 @@ on:
 jobs:
   test:
     runs-on: ubuntu-latest
+    env:
+      # Superuser URL used by tests/conftest.py to build a throwaway rag_test database.
+      TEST_ADMIN_DATABASE_URL: postgresql://rag_owner:changeme@localhost:5432/postgres
     services:
       postgres:
         image: pgvector/pgvector:pg16
         env:
           POSTGRES_DB: rag_assistant
-          POSTGRES_USER: rag_app
+          POSTGRES_USER: rag_owner
           POSTGRES_PASSWORD: changeme
         ports: ["5432:5432"]
         options: >-

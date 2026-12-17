@@ -3,8 +3,10 @@ services:
     image: pgvector/pgvector:pg16
     environment:
       POSTGRES_DB: rag_assistant
-      POSTGRES_USER: rag_app
-      POSTGRES_PASSWORD: changeme
+      # Superuser for migrations and admin only. The app connects as rag_app, which the
+      # first Alembic migration creates without superuser rights (so RLS applies).
+      POSTGRES_USER: rag_owner
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-changeme}
     ports:
       - "5432:5432"
     volumes:
