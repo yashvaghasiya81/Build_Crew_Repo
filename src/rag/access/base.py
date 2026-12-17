@@ -1,0 +1,72 @@
+"""Interfaces (Protocols) and value types for login and per-request identity."""
+
+import uuid
+from dataclasses import dataclass
+from typing import Protocol
+
+
+class AuthError(Exception):
+    """Any authentication failure. Callers must not reveal which check failed."""
+
+
+@dataclass(frozen=True)
+class UserRecord:
+    """A row of the `users` table, as the store returns it."""
+
+    id: uuid.UUID
+    email: str
+    password_hash: str
+    acl_version: int = 0
+
+
+@dataclass(frozen=True)
+class User:
+    """The authenticated caller for one request. Groups were just loaded from the store."""
+
+    id: uuid.UUID
+    email: str
+    groups: frozenset[uuid.UUID]
+    acl_version: int
+
+
+@dataclass(frozen=True)
+class IssuedToken:
+    access_token: str
+    expires_in: int  # seconds
+
+
+@dataclass(frozen=True)
+class VerifiedToken:
+    """What a valid token proves: who (`sub`) and which token (`jti`), nothing more."""
+
+    user_id: uuid.UUID
+    jti: str
+    expires_at: int  # unix seconds
+
+
+class UserGroupStore(Protocol):
+    """Read-only access to users, groups and memberships (the day-1 table contract)."""
+
+    def get_user(self, user_id: uuid.UUID) -> UserRecord | None: ...
+
+    def get_user_by_email(self, email: str) -> UserRecord | None: ...
+
+    def get_groups(self, user_id: uuid.UUID) -> frozenset[uuid.UUID]: ...
+
+
+class RevocationStore(Protocol):
+    """Remembers revoked token ids (`jti`) until the token would have expired anyway."""
+
+    def revoke(self, jti: str, ttl_seconds: int) -> None: ...
+
+    def is_revoked(self, jti: str) -> bool: ...
+
+
+class AuthProvider(Protocol):
+    """Issues and checks access tokens. `LocalJWTProvider` today; an external IdP later."""
+
+    def issue(self, user_id: uuid.UUID) -> IssuedToken: ...
+
+    def verify(self, token: str) -> VerifiedToken: ...
+
+    def revoke(self, token: str) -> None: ...
