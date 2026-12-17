@@ -1,0 +1,23 @@
+# Chunking, retrieval and cache parameters. Tune during Phase 2-3 implementation.
+chunking:
+  size: 512
+  overlap: 64
+
+embedding:
+  model: BAAI/bge-small-en-v1.5
+  dim: 384
+
+reranker:
+  model: BAAI/bge-reranker-base
+
+retrieval:
+  top_k: 8
+  rrf_k: 60
+  hnsw_iterative_scan: relaxed_order
+
+cache:
+  similarity_threshold: 0.95
+  ttl_seconds: 3600
+
+latency_budget:
+  p95_seconds: 6

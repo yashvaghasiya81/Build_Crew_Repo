@@ -1,0 +1,15 @@
+# task -> primary/fallback model + data_class (synthetic_only | internal).
+# The app refuses to start if DATA_MODE=real and any task maps to a synthetic_only model.
+# Placeholder mappings — finalize exact model ids during Phase 1 (shared/llm.py model router).
+
+intent:
+  primary: { provider: gemini, model: TBD, data_class: synthetic_only }
+  fallback: { provider: groq, model: TBD, data_class: synthetic_only }
+
+sql:
+  primary: { provider: gemini, model: TBD, data_class: synthetic_only }
+  fallback: { provider: groq, model: TBD, data_class: synthetic_only }
+
+answer:
+  primary: { provider: anthropic, model: TBD, data_class: internal }
+  fallback: { provider: gemini, model: TBD, data_class: synthetic_only }
