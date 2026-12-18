@@ -11,6 +11,8 @@ venv/
 # Env
 .env
 .env.local
+# Ingestion writer credentials (spec 002): loaded only by `python -m rag.ingestion`, never by compose.
+.env.ingest
 
 # Data (synthetic/raw data is generated, not committed)
 data/raw/*

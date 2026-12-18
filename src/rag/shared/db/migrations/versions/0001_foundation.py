@@ -49,9 +49,7 @@ def _create_roles() -> None:
             else:
                 stmt = f"CREATE ROLE {role} LOGIN"
             op.execute(stmt)
-        op.execute(
-            f"ALTER ROLE {role} NOSUPERUSER NOBYPASSRLS NOCREATEDB NOCREATEROLE NOINHERIT"
-        )
+        op.execute(f"ALTER ROLE {role} NOSUPERUSER NOBYPASSRLS NOCREATEDB NOCREATEROLE NOINHERIT")
     # The app switches to rag_reader for generated SQL (SET LOCAL ROLE rag_reader).
     op.execute("GRANT rag_reader TO rag_app")
 

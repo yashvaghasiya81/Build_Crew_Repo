@@ -3,6 +3,8 @@ connectors:
   local:
     enabled: true
     root: data/raw
+    # Access manifest inside the root: who may see each file (spec 002, never ingested itself).
+    manifest: _access.yaml
   gdrive:
     enabled: false
   s3:

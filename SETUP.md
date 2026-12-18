@@ -51,7 +51,7 @@ docker compose up postgres redis
   ```
 - Database accounts: `rag_owner` is the superuser, for migrations and pgAdmin only. The app
   and teammates connect as `rag_app`, which sees no rows until a request sets its user.
-- Seed synthetic data once (Phase 2), against this DB.
+- Seed synthetic data once (spec `002-ingestion`), against this DB.
 
 The host can also run their own `api`/`worker`/`web` locally with a plain `docker compose up`
 (it reuses the same `postgres`/`redis` containers for its own dev work).
@@ -81,12 +81,86 @@ cloud Postgres (e.g. Supabase) instead of the shared-host approach.
 
 ```
 git checkout main && git pull
-git checkout -b feature/<your-module>
+git checkout -b <NNN-feature>      # e.g. 002-ingestion, matching specs/<NNN-feature>/
 claude
 ```
 
-Claude Code automatically loads `CLAUDE.md` and `.claude/settings.json` — no per-person setup
-needed for that part.
+Claude Code automatically loads `CLAUDE.md`, `.claude/settings.json` and the `/speckit-*` skills
+(`.claude/skills/`), so there's no per-person setup for that part. (Subagents are switched off for
+now; they're kept in `.claude/agents-disabled/`.)
+
+To build a feature, follow the step-by-step commands in **`docs/FEATURE_WORKFLOW.md`**
+(spec → plan → tasks → build).
+
+## Load the synthetic data (host, once)
+
+Ingestion writes with its own database role, `rag_ingest`, whose password never goes in `.env`.
+
+1. Apply the migrations with the ingest password set (creates `rag_ingest` on first run):
+   ```
+   $env:MIGRATION_DATABASE_URL = "postgresql://rag_owner:changeme@localhost:5432/rag_assistant"
+   $env:RAG_APP_PASSWORD = "changeme"
+   $env:RAG_INGEST_PASSWORD = "changeme"
+   uv run alembic upgrade head
+   ```
+2. Create `.env.ingest` in the project root (git-ignored, read only by the sync, never by the API):
+   ```
+   INGEST_DATABASE_URL=postgresql://rag_ingest:changeme@localhost:5432/rag_assistant
+   ```
+3. Generate the synthetic users, groups and files (needs `MIGRATION_DATABASE_URL` from step 1,
+   and `DATA_MODE=synthetic`, the default):
+   ```
+   uv run python scripts/gen_synthetic_data.py
+   ```
+   Creates 4 users (alice, bob, carol, dave `@example.com`, password `changeme`, or
+   `SYNTHETIC_USER_PASSWORD`), groups HR and Sales, and in `data/raw/`: `hr/leave-policy.pdf`,
+   `private/<name>.md`, `tables/leave_records.csv` and `_access.yaml` (who may see each file).
+   The canary register goes to `data/processed/canaries.json`. Safe to re-run.
+4. Load everything into the database:
+   ```
+   uv run python -m rag.ingestion sync
+   ```
+   Prints a JSON report (first run: 6 added). Re-run after changing files or `_access.yaml`;
+   unchanged files are skipped, deleted files are removed.
+5. Check in pgAdmin (as `rag_owner`): `documents`, `chunks` (with `allowed_users` /
+   `allowed_groups`), `leave_records` and `table_catalog` are filled.
+
+The first sync downloads the embedding model (about 130 MB) into `HF_HOME`; set `HF_HOME` to a
+folder on D: (e.g. `D:\Yash Cubegle\Tools\huggingface`) to keep it off C:.
+
+## Chat route and widget (spec 003)
+
+1. Put provider keys in `.env` (never commit it): `GEMINI_API_KEY=...`, `GROQ_API_KEY=...`.
+   Model ids per task are in `configs/models.yaml`; the API refuses to start if one is missing or `TBD`.
+2. Optional: `WIDGET_ORIGIN=http://localhost:5173` in `.env` (the only browser origin allowed by CORS).
+3. Run migrations: `uv run alembic upgrade head` (adds the 0003 chat audit columns).
+4. `docker compose up`, then open the widget at http://localhost:5173 and log in.
+   The first question downloads the local prompt-injection classifier (about 700 MB) once.
+5. Cache and reranker are off (`cache.enabled` / `reranker.enabled` false in `configs/rag_config.yaml`).
+
+## SQL route (spec 004)
+
+Data questions ("How many leave days did I take this year?") run generated SQL as `rag_reader`.
+
+1. `uv run alembic upgrade head` applies `0004_sql_route` (revokes `EXECUTE` on dangerous
+   functions such as `pg_sleep`, `pg_read_file`, `set_config` and every `lo_*` from `PUBLIC`,
+   and gives `set_config` back to `rag_app` only), then `0005_rag_schema`.
+2. Check it in psql as `rag_owner`:
+   ```
+   SET ROLE rag_reader; SELECT pg_sleep(0);        -- permission denied for function pg_sleep
+   RESET ROLE; SET ROLE rag_app;
+   SELECT set_config('app.user_id', 'x', true);   -- works
+   ```
+3. Fill in the `sql` task's model ids in `configs/models.yaml` (as for `intent` and `answer`).
+   The limits (`max_rows`, `statement_timeout_seconds`, the denied-function list) are in the
+   `sql:` block of `configs/rag_config.yaml`.
+
+## Known issues
+
+- Running tests creates `rag_app` without a password (roles are cluster-wide). If the host DB is
+  rebuilt after tests ran, set it again as `rag_owner`: `ALTER ROLE rag_app PASSWORD 'changeme'`.
+- `changeme` passwords and Redis without a password are hackathon-only. Change them before any
+  real data is used.
 
 ## 7. Staying in sync
 

@@ -1,0 +1,120 @@
+"""`ChunkSearch` on Postgres: pgvector HNSW for meaning, full-text search for words.
+
+Both queries carry the app-level ACL filter (`acl_filter`) and must run inside a
+`user_session` as `rag_app`, where the `chunks_acl` RLS policy applies too (security
+invariant 3: two independent layers, spec 003 FR-019, FR-020).
+
+Semantic search turns on pgvector's iterative index scan, so when most of the nearest
+chunks are filtered out (a restrictive ACL) the index keeps scanning until it has `n`
+visible rows (FR-021). `relaxed_order` may return rows slightly out of order, so the
+result is materialized and re-sorted by distance.
+"""
+
+from collections.abc import Sequence
+from typing import Any
+
+from sqlalchemy import text
+from sqlalchemy.orm import Session
+
+from rag.access import User
+from rag.retrieval.config import RetrievalConfig
+from rag.shared import RetrievedChunk
+
+# The app-level ACL filter. Bind parameters only; the user's groups come from the DB via
+# `access` for this request, independently of RLS's own `app_current_groups()`.
+APP_ACL_FILTER = (
+    "(CAST(:uid AS uuid) = ANY (c.allowed_users) OR c.allowed_groups && CAST(:gids AS uuid[]))"
+)
+
+_SEMANTIC = """
+    WITH nearest AS MATERIALIZED (
+        SELECT c.id, c.document_id, c.ordinal, c.text,
+               c.embedding <=> CAST(:qvec AS vector) AS distance
+        FROM chunks c
+        WHERE c.embedding IS NOT NULL AND {acl}
+        ORDER BY c.embedding <=> CAST(:qvec AS vector)
+        LIMIT :n
+    )
+    SELECT n.id, n.document_id, d.title, n.ordinal, n.text
+    FROM nearest n JOIN documents d ON d.id = n.document_id
+    ORDER BY n.distance, n.id
+"""
+
+# OR of the question's lexemes: a chunk matching any content word is a candidate, ranked
+# by cover density. plainto_tsquery only emits sanitized lexemes, so the rewrite is safe.
+_KEYWORD = """
+    WITH q AS (
+        SELECT CAST(NULLIF(replace(CAST(plainto_tsquery('english', :question) AS text),
+                                   ' & ', ' | '), '') AS tsquery) AS query
+    )
+    SELECT c.id, c.document_id, d.title, c.ordinal, c.text
+    FROM q, chunks c JOIN documents d ON d.id = c.document_id
+    WHERE q.query IS NOT NULL AND c.tsv @@ q.query AND {acl}
+    ORDER BY ts_rank_cd(c.tsv, q.query) DESC, c.id
+    LIMIT :n
+"""
+
+
+def _vector_literal(values: Sequence[float]) -> str:
+    return "[" + ",".join(f"{float(v):.7g}" for v in values) + "]"
+
+
+class PgChunkSearch:
+    """The production `ChunkSearch`. `acl_filter` is a class attribute only so the RLS
+    test can prove the database layer alone; product code never changes it."""
+
+    acl_filter: str = APP_ACL_FILTER
+
+    def __init__(self, config: RetrievalConfig) -> None:
+        self._config = config
+
+    @property
+    def semantic_sql(self) -> str:
+        return _SEMANTIC.format(acl=self.acl_filter)
+
+    @property
+    def keyword_sql(self) -> str:
+        return _KEYWORD.format(acl=self.acl_filter)
+
+    def semantic_params(self, user: User, query_vector: Sequence[float], n: int) -> dict[str, Any]:
+        return {**self._acl_params(user), "qvec": _vector_literal(query_vector), "n": n}
+
+    def prepare_semantic(self, session: Session) -> None:
+        """Per-transaction index settings (`set_config(..., true)` is `SET LOCAL`)."""
+        session.execute(
+            text(
+                "SELECT set_config('hnsw.iterative_scan', :mode, true), "
+                "set_config('hnsw.ef_search', :ef, true)"
+            ),
+            {"mode": self._config.hnsw_iterative_scan, "ef": str(self._config.hnsw_ef_search)},
+        )
+
+    def semantic(
+        self, session: Session, user: User, query_vector: Sequence[float], n: int
+    ) -> list[RetrievedChunk]:
+        self.prepare_semantic(session)
+        rows = session.execute(
+            text(self.semantic_sql), self.semantic_params(user, query_vector, n)
+        ).all()
+        return [_chunk(row, rank) for rank, row in enumerate(rows, start=1)]
+
+    def keyword(self, session: Session, user: User, question: str, n: int) -> list[RetrievedChunk]:
+        rows = session.execute(
+            text(self.keyword_sql), {**self._acl_params(user), "question": question, "n": n}
+        ).all()
+        return [_chunk(row, rank) for rank, row in enumerate(rows, start=1)]
+
+    @staticmethod
+    def _acl_params(user: User) -> dict[str, Any]:
+        return {"uid": str(user.id), "gids": [str(g) for g in sorted(user.groups)]}
+
+
+def _chunk(row: Any, rank: int) -> RetrievedChunk:
+    return RetrievedChunk(
+        chunk_id=row.id,
+        document_id=row.document_id,
+        document_title=row.title,
+        ordinal=row.ordinal,
+        text=row.text,
+        rank=rank,
+    )

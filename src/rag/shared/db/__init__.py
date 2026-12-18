@@ -35,9 +35,7 @@ def user_session(engine: Engine, user_id: uuid.UUID) -> Iterator[Session]:
     never be used for SQL injection, and it is cleared when the transaction ends.
     """
     with Session(engine) as session, session.begin():
-        session.execute(
-            text("SELECT set_config('app.user_id', :uid, true)"), {"uid": str(user_id)}
-        )
+        session.execute(text("SELECT set_config('app.user_id', :uid, true)"), {"uid": str(user_id)})
         yield session
 
 

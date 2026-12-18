@@ -25,6 +25,7 @@ def _titles(session: Session, table: str) -> set[str]:
 
 
 @pytest.mark.parametrize("role", ["rag_app", "rag_reader"])
+@pytest.mark.spec("001", "FR-005")
 def test_roles_cannot_bypass_rls(owner_engine: Engine, role: str) -> None:
     with owner_engine.connect() as conn:
         row = conn.execute(
@@ -34,7 +35,20 @@ def test_roles_cannot_bypass_rls(owner_engine: Engine, role: str) -> None:
     assert row.rolbypassrls is False
 
 
-@pytest.mark.parametrize("table", ["documents", "chunks", "leave_records"])
+# Spec 002 adds `table_sources` (ingestion bookkeeping); it must be RLS-forced as well.
+_SPEC_002_FR_065 = pytest.mark.spec("002", "FR-065")
+
+
+@pytest.mark.parametrize(
+    "table",
+    [
+        "documents",
+        "chunks",
+        "leave_records",
+        pytest.param("table_sources", marks=_SPEC_002_FR_065),
+    ],
+)
+@pytest.mark.spec("001", "FR-006")
 def test_rls_is_forced_even_for_the_owner(owner_engine: Engine, table: str) -> None:
     with owner_engine.connect() as conn:
         row = conn.execute(
@@ -46,6 +60,7 @@ def test_rls_is_forced_even_for_the_owner(owner_engine: Engine, table: str) -> N
 
 
 @pytest.mark.parametrize("table", ["chunks", "documents"])
+@pytest.mark.spec("001", "FR-007")
 def test_user_sees_only_own_and_group_rows(seed: Seed, as_role: AsRole, table: str) -> None:
     with as_role("rag_app", seed.alice) as s:
         assert _titles(s, table) == {"alice-private", "hr-policy"}
@@ -54,22 +69,26 @@ def test_user_sees_only_own_and_group_rows(seed: Seed, as_role: AsRole, table: s
 
 
 @pytest.mark.parametrize("table", ["chunks", "documents"])
+@pytest.mark.spec("001", "FR-008")
 def test_no_user_set_means_no_rows(seed: Seed, as_role: AsRole, table: str) -> None:
     with as_role("rag_app", None) as s:
         assert _titles(s, table) == set()
 
 
+@pytest.mark.spec("001", "FR-008")
 def test_unknown_user_sees_nothing(seed: Seed, as_role: AsRole) -> None:
     with as_role("rag_app", uuid.uuid4()) as s:
         assert _titles(s, "chunks") == set()
 
 
+@pytest.mark.spec("001", "FR-009")
 def test_sql_reader_sees_only_own_leave_records(seed: Seed, as_role: AsRole) -> None:
     with as_role("rag_reader", seed.alice) as s:
         rows = s.execute(text("SELECT user_id, leave_type FROM leave_records")).all()
     assert [(r.user_id, r.leave_type) for r in rows] == [(seed.alice, "annual")]
 
 
+@pytest.mark.spec("001", "FR-011")
 def test_removed_group_takes_effect_on_next_request(
     seed: Seed, as_role: AsRole, owner_engine: Engine
 ) -> None:
@@ -87,7 +106,7 @@ def test_removed_group_takes_effect_on_next_request(
             conn.execute(text("INSERT INTO user_groups (user_id, group_id) VALUES (:a, :g)"), params)
 
 
-FORBIDDEN: list[tuple[str, str, dict[str, Any]]] = [
+FORBIDDEN: list[Any] = [
     (
         "rag_app",
         "INSERT INTO chunks (document_id, ordinal, text) SELECT id, 9, 'x' FROM documents",
@@ -99,10 +118,14 @@ FORBIDDEN: list[tuple[str, str, dict[str, Any]]] = [
     ("rag_reader", "SELECT password_hash FROM users", {}),
     ("rag_reader", "SELECT * FROM chunks", {}),
     ("rag_reader", "DELETE FROM leave_records", {}),
+    # Spec 002: the request roles get no access at all to ingestion bookkeeping.
+    pytest.param("rag_app", "SELECT * FROM table_sources", {}, marks=_SPEC_002_FR_065),
+    pytest.param("rag_reader", "SELECT * FROM table_sources", {}, marks=_SPEC_002_FR_065),
 ]
 
 
 @pytest.mark.parametrize(("role", "sql", "params"), FORBIDDEN)
+@pytest.mark.spec("001", "FR-010")
 def test_role_lacks_privilege(
     seed: Seed, as_role: AsRole, role: str, sql: str, params: dict[str, Any]
 ) -> None:

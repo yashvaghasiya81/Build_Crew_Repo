@@ -7,6 +7,7 @@ model, so a missing or misspelled data_class would silently weaken that check.
 from pathlib import Path
 from typing import Any
 
+import pytest
 import yaml
 
 MODELS_YAML = Path(__file__).resolve().parents[2] / "configs" / "models.yaml"
@@ -19,11 +20,13 @@ def _load() -> dict[str, Any]:
     return data
 
 
+@pytest.mark.spec("001", "FR-004")
 def test_every_task_has_primary_and_fallback() -> None:
     for task, mapping in _load().items():
         assert {"primary", "fallback"} <= set(mapping), f"{task} needs primary and fallback"
 
 
+@pytest.mark.spec("001", "FR-004")
 def test_every_model_declares_a_valid_data_class() -> None:
     for task, mapping in _load().items():
         for role in ("primary", "fallback"):

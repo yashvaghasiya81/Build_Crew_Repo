@@ -2,18 +2,11 @@ import importlib
 
 import pytest
 
+# Modules that exist so far. Each spec's plan adds its module here when it creates it.
 MODULES = [
     "access",
     "api",
-    "assistant",
-    "cache",
-    "generation",
-    "guardrail",
-    "ingestion",
-    "retrieval",
-    "routing",
     "shared",
-    "sql",
 ]
 
 

@@ -9,15 +9,49 @@ embedding:
 
 reranker:
   model: BAAI/bge-reranker-base
+  enabled: false            # spec 003 P3: off by default
 
 retrieval:
   top_k: 8
   rrf_k: 60
   hnsw_iterative_scan: relaxed_order
+  candidates_multiplier: 4  # each search (semantic, keyword) fetches multiplier * top_k rows
+  hnsw_ef_search: 100
+  excerpt_chars: 240        # citation excerpt length, cut from the stored chunk text
 
 cache:
+  enabled: false            # spec 003 P3: off by default
   similarity_threshold: 0.95
   ttl_seconds: 3600
+  max_entries_per_user: 200
+
+chat:
+  max_question_chars: 2000
+
+intent:
+  confidence_threshold: 0.6
+
+models:
+  timeout_seconds:
+    intent: 3
+    answer: 8
+    sql: 4                  # spec 004
+
+# Spec 004: generated SQL. The validator rejects denied functions by exact name or pattern;
+# migration 0004 also revokes EXECUTE on the named defaults for rag_reader (via PUBLIC).
+sql:
+  max_rows: 100
+  statement_timeout_seconds: 5
+  search_path: rag         # the data schema (migration 0005); pinned, plus pg_temp last
+  denied_functions: [pg_sleep, pg_sleep_for, pg_sleep_until, pg_read_file, pg_read_binary_file,
+                     pg_ls_dir, pg_stat_file, set_config, query_to_xml, query_to_xmlschema,
+                     query_to_xml_and_xmlschema, cursor_to_xml, pg_terminate_backend,
+                     pg_cancel_backend]
+  denied_function_patterns: ["pg_*", "lo_*", "dblink*", "*_to_xml*"]
+
+conversation:
+  turns: 6
+  ttl_seconds: 1800
 
 latency_budget:
   p95_seconds: 6
