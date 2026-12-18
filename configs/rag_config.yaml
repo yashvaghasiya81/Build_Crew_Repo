@@ -32,10 +32,12 @@ intent:
   confidence_threshold: 0.6
 
 models:
+  # Free-tier models (and the first call, while the model client loads) can take several
+  # seconds; too short a limit makes every question fail with "Something went wrong".
   timeout_seconds:
-    intent: 3
-    answer: 8
-    sql: 4                  # spec 004
+    intent: 20
+    answer: 40
+    sql: 25                 # spec 004
 
 # Spec 004: generated SQL. The validator rejects denied functions by exact name or pattern;
 # migration 0004 also revokes EXECUTE on the named defaults for rag_reader (via PUBLIC).

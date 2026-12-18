@@ -101,9 +101,17 @@ function ChatView(props: {
   const nextId = useRef(1);
   const bottom = useRef<HTMLDivElement>(null);
 
-  useEffect(() => bottom.current?.scrollIntoView({ behavior: "smooth" }), [messages]);
+  // Braces matter: newer browsers return a Promise from scrollIntoView, and React would
+  // call a returned value as the effect's cleanup ("destroy is not a function").
+  useEffect(() => {
+    bottom.current?.scrollIntoView({ behavior: "smooth" });
+  }, [messages]);
 
-  const add = (m: Omit<Message, "id">) =>
+  type NewMessage =
+    | { role: "user"; text: string }
+    | { role: "assistant"; response: ChatResponse }
+    | { role: "error"; text: string };
+  const add = (m: NewMessage) =>
     setMessages((prev) => [...prev, { ...m, id: nextId.current++ } as Message]);
 
   const ask = async (e: FormEvent) => {
