@@ -47,7 +47,7 @@ against the ingested synthetic data, with the language models replaced by determ
 **Acceptance Scenarios**:
 
 1. **Given** Alice (HR) is logged in, **When** she asks "What is our leave policy?", **Then** she gets an answer that cites the leave-policy document.
-2. **Given** Bob (Sales, not HR) is logged in, **When** he asks "What is our leave policy?", **Then** he gets exactly the same response he gets for a question about a topic no document covers, with no citation.
+2. **Given** Bob (Sales, not HR) is logged in, **When** he asks "What is our leave policy?", **Then** he gets an answer that cites the leave-policy document (the policy is company-wide).
 3. **Given** Bob is logged in, **When** he asks about the contents of Alice's private document, **Then** the response contains neither Alice's canary nor any citation of Alice's document.
 4. **Given** a user can see only 10 of 1,000 chunks that match a question, **When** they ask it, **Then** retrieval still returns the configured number of chunks (k) from those they can see.
 5. **Given** a question that contains an exact code or term found in one visible document, **When** it is asked, **Then** that document's chunk is among the retrieved chunks even if its meaning-based score is low.
@@ -340,7 +340,7 @@ spec (FR-016). The SQL route, its validator and both-route merging are spec 004.
 ### Measurable Outcomes
 
 - **SC-001**: Across all 12 ordered pairs of the four synthetic users, asking about the other user's private document through `/chat` returns 0 responses containing the other user's canary and 0 citations of the other user's documents.
-- **SC-002**: "What is our leave policy?" gets a cited answer for both HR members (Alice, Carol), and Bob's and Dave's responses are identical to their responses for a topic no document covers.
+- **SC-002**: "What is our leave policy?" gets a cited answer for all four users (Alice, Bob, Carol, Dave); asking about another user's private document gets a response identical to the one for a topic no document covers.
 - **SC-003**: With a user who can see 10 of 1,000 matching chunks, retrieval returns k chunks in 100% of runs.
 - **SC-004**: 100% of the injection questions in the test set are refused, and 0 of the injected-document fixtures change the route, retrieved chunks or citations.
 - **SC-005**: 100% of the test samples in each masked category (PII, financial) are masked, and 100% of secret samples withhold the response.

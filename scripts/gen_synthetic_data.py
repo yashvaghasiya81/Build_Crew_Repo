@@ -3,7 +3,7 @@
     uv run python scripts/gen_synthetic_data.py [--root data/raw] [--force-dev]
 
 Files (FR-003 – FR-009), written into the ingestion source folder:
-- hr/leave-policy.pdf          the HR leave policy, visible to the HR group only
+- hr/leave-policy.pdf          the HR leave policy, visible to every user
 - private/<name>.md            one private note per user, holding that user's canary
 - tables/leave_records.csv     leave records for every user, canary in the owner's note
 - _access.yaml                 the access manifest
@@ -136,7 +136,10 @@ def _leave_csv(canaries: dict[str, str]) -> bytes:
 
 
 def _manifest() -> bytes:
-    documents = [{"path": "hr/leave-policy.pdf", "users": [], "groups": ["HR"]}]
+    # The leave policy is company-wide: every user may read it, listed by name so Dave
+    # (no group) is included.
+    everyone = [email for _, email, _ in USERS]
+    documents = [{"path": "hr/leave-policy.pdf", "users": everyone, "groups": ["HR"]}]
     documents += [
         {"path": f"private/{name}.md", "users": [email], "groups": []} for name, email, _ in USERS
     ]

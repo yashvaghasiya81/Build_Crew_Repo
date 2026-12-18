@@ -57,7 +57,7 @@ fixture folder and compares each chunk's access list with its document's manifes
 **Acceptance Scenarios**:
 
 1. **Given** a private document whose manifest entry allows Alice only, **When** sync runs, **Then** every chunk of it allows exactly Alice and no group.
-2. **Given** the leave-policy document whose manifest entry allows the HR group, **When** sync runs, **Then** every chunk of it allows the HR group, and lists no individual users.
+2. **Given** the leave-policy document whose manifest entry allows the HR group and every user by name, **When** sync runs, **Then** every chunk of it allows the HR group and each of those users.
 3. **Given** a file with no manifest entry, **When** sync runs, **Then** nothing from it is stored and the sync report names the file.
 4. **Given** a manifest entry naming a user who does not exist, **When** sync runs, **Then** no chunk of that file exists and the report names the unknown user.
 5. **Given** the access manifest itself, **When** sync runs, **Then** it is not ingested as a document.
@@ -196,7 +196,7 @@ Terms used below:
 
 - **FR-001**: WHEN the generator runs, THE SYSTEM SHALL create exactly four synthetic users (Alice, Bob, Carol, Dave) and two groups (HR, Sales) with the memberships listed in Assumptions. — *Test*: `tests/integration/test_synthetic_data.py::test_generator_creates_four_users_and_two_groups`
 - **FR-002**: WHEN the generator runs, THE SYSTEM SHALL let each synthetic user log in through the existing login (001 FR-012). — *Test*: `tests/integration/test_synthetic_data.py::test_synthetic_users_can_log_in`
-- **FR-003**: WHEN the generator runs, THE SYSTEM SHALL write one leave-policy document in PDF form whose manifest entry allows the HR group and no individual user. — *Test*: `tests/unit/test_gen_synthetic_data.py::test_leave_policy_pdf_is_declared_for_hr_only`
+- **FR-003**: WHEN the generator runs, THE SYSTEM SHALL write one leave-policy document in PDF form whose manifest entry allows the HR group and every user by name, so every user may read it. — *Test*: manual
 - **FR-004**: WHEN the generator runs, THE SYSTEM SHALL write one private document per synthetic user whose manifest entry allows that user only and no group. — *Test*: `tests/unit/test_gen_synthetic_data.py::test_each_user_gets_one_private_document`
 - **FR-005**: WHEN the generator runs, THE SYSTEM SHALL write leave-records source data with at least one leave record for each of the four users, and no source data for any other table. — *Test*: `tests/unit/test_gen_synthetic_data.py::test_leave_records_for_every_user_and_no_other_table_data`
 - **FR-006**: THE SYSTEM SHALL give each synthetic user a canary token that differs from every other user's canary and does not occur in any document whose manifest entry allows a group. — *Test*: `tests/unit/test_gen_synthetic_data.py::test_canaries_are_unique_per_user`

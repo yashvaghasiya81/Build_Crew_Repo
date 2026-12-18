@@ -104,7 +104,7 @@ but each route already works on its own.
 **Acceptance Scenarios**:
 
 1. **Given** Alice (HR, can read the leave policy) asks "Did I exceed the leave limit?", **When** it is labelled `both`, **Then** the answer cites the leave-policy document and the leave-records table, with route `both`.
-2. **Given** Bob (cannot read the leave policy) asks the same question, **When** it is labelled `both`, **Then** the answer comes from his rows only and cites only the leave-records table.
+2. **Given** Bob (Sales, can also read the company-wide leave policy) asks the same question, **When** it is labelled `both`, **Then** the answer cites the leave-policy document and only his own leave records.
 3. **Given** neither side finds anything, **When** a `both` question is handled, **Then** the user gets the "couldn't find" response.
 
 ---
@@ -277,7 +277,7 @@ by the `both` route and the vector fallback; 003 FR-019 – FR-021 and their tes
 - **SC-002**: With the query check bypassed, 100% of default deny-list functions and 100% of reads of non-catalog tables fail for the SQL-route role.
 - **SC-003**: Across all 12 ordered pairs of the four synthetic users, 0 responses contain the other user's canary or rows, through the `sql` route, the `both` route and the fallback.
 - **SC-004**: "How many leave days did I take this year?" gives each of the four synthetic users the total of their own records, 4 out of 4.
-- **SC-005**: "Did I exceed the leave limit?" cites both the leave policy and the leave records for both HR users, and only the leave records for Bob.
+- **SC-005**: "Did I exceed the leave limit?" cites both the leave policy and the user's own leave records for every user.
 - **SC-006**: Responses for "no such rows", "another user's rows", "rejected query" and "nothing found after fallback" are byte-identical to each other and to the document route's "couldn't find" response.
 - **SC-007** *(cache enabled)*: 0 responses from requests that ran the data route are ever stored in or served from the cache.
 - **SC-008** *(manual check)*: On a developer laptop with the demo models, 95% of 20 demo questions, including data and `both` questions, get a response within 6 seconds.
