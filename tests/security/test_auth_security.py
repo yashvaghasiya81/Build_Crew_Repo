@@ -75,12 +75,14 @@ def _claims(**overrides: object) -> dict[str, object]:
     return claims
 
 
+@pytest.mark.spec("001", "FR-012")
 def test_valid_token_is_accepted(client: TestClient) -> None:
     status, body = _me(client, _login(client))
     assert status == 200
     assert body["id"] == str(ALICE)
 
 
+@pytest.mark.spec("001", "FR-013")
 def test_missing_token_is_401(client: TestClient) -> None:
     resp = client.get("/auth/me")
     assert resp.status_code == 401
@@ -91,43 +93,51 @@ def test_missing_token_is_401(client: TestClient) -> None:
     "header",
     ["Bearer not-a-jwt", "Bearer a.b.c", "Bearer ", "Basic dXNlcjpwYXNz", "Bearer"],
 )
+@pytest.mark.spec("001", "FR-013")
 def test_malformed_token_is_401(client: TestClient, header: str) -> None:
     resp = client.get("/auth/me", headers={"Authorization": header})
     assert resp.status_code == 401
 
 
+@pytest.mark.spec("001", "FR-013")
 def test_expired_token_is_401(client: TestClient) -> None:
     past = datetime.now(UTC) - timedelta(minutes=30)
     token = jwt.encode(_claims(iat=past, exp=past + timedelta(minutes=15)), SECRET, "HS256")
     assert _me(client, token)[0] == 401
 
 
+@pytest.mark.spec("001", "FR-013")
 def test_wrongly_signed_token_is_401(client: TestClient) -> None:
     token = jwt.encode(_claims(), OTHER_SECRET, "HS256")
     assert _me(client, token)[0] == 401
 
 
+@pytest.mark.spec("001", "FR-013")
 def test_unsigned_alg_none_token_is_401(client: TestClient) -> None:
     token = jwt.encode(_claims(), None, algorithm="none")  # type: ignore[arg-type]
     assert _me(client, token)[0] == 401
 
 
 @pytest.mark.parametrize("missing", ["sub", "jti", "exp", "iat"])
+@pytest.mark.spec("001", "FR-013")
 def test_token_missing_a_required_claim_is_401(client: TestClient, missing: str) -> None:
     claims = _claims()
     del claims[missing]
     assert _me(client, jwt.encode(claims, SECRET, "HS256"))[0] == 401
 
 
+@pytest.mark.spec("001", "FR-013")
 def test_token_with_non_uuid_sub_is_401(client: TestClient) -> None:
     assert _me(client, jwt.encode(_claims(sub="alice"), SECRET, "HS256"))[0] == 401
 
 
+@pytest.mark.spec("001", "FR-013")
 def test_token_for_unknown_user_is_401(client: TestClient) -> None:
     token = jwt.encode(_claims(sub=str(uuid.uuid4())), SECRET, "HS256")
     assert _me(client, token)[0] == 401
 
 
+@pytest.mark.spec("001", "FR-014")
 def test_revoked_token_is_401_after_logout(client: TestClient) -> None:
     token = _login(client)
     headers = {"Authorization": f"Bearer {token}"}
@@ -135,6 +145,7 @@ def test_revoked_token_is_401_after_logout(client: TestClient) -> None:
     assert _me(client, token)[0] == 401
 
 
+@pytest.mark.spec("001", "FR-014")
 def test_logout_revokes_only_that_token(client: TestClient) -> None:
     first, second = _login(client), _login(client)
     client.post("/auth/logout", headers={"Authorization": f"Bearer {first}"})
@@ -142,6 +153,7 @@ def test_logout_revokes_only_that_token(client: TestClient) -> None:
     assert _me(client, second)[0] == 200
 
 
+@pytest.mark.spec("001", "FR-015")
 def test_all_401s_look_identical(client: TestClient) -> None:
     """No response may reveal *why* a token was rejected."""
     past = datetime.now(UTC) - timedelta(hours=1)
@@ -158,6 +170,7 @@ def test_all_401s_look_identical(client: TestClient) -> None:
     assert len(bodies) == 1
 
 
+@pytest.mark.spec("001", "FR-011")
 def test_fake_groups_claim_is_ignored(client: TestClient) -> None:
     claims = _claims(groups=[str(FINANCE)], roles=["admin"], group_ids=[str(FINANCE)])
     status, body = _me(client, jwt.encode(claims, SECRET, "HS256"))
@@ -165,11 +178,13 @@ def test_fake_groups_claim_is_ignored(client: TestClient) -> None:
     assert body["groups"] == [str(HR)]
 
 
+@pytest.mark.spec("001", "FR-012")
 def test_issued_token_carries_no_groups(client: TestClient) -> None:
     payload = jwt.decode(_login(client), SECRET, algorithms=["HS256"])
     assert set(payload) == {"sub", "jti", "iat", "exp"}
 
 
+@pytest.mark.spec("001", "FR-011")
 def test_removed_group_takes_effect_on_next_request(
     client: TestClient, store: InMemoryUserGroupStore
 ) -> None:
@@ -179,6 +194,7 @@ def test_removed_group_takes_effect_on_next_request(
     assert _me(client, token)[1]["groups"] == []
 
 
+@pytest.mark.spec("001", "FR-011")
 def test_added_group_takes_effect_on_next_request(
     client: TestClient, store: InMemoryUserGroupStore
 ) -> None:
@@ -187,6 +203,7 @@ def test_added_group_takes_effect_on_next_request(
     assert sorted(_me(client, token)[1]["groups"]) == sorted([str(HR), str(FINANCE)])  # type: ignore[type-var]
 
 
+@pytest.mark.spec("001", "FR-013")
 def test_deleted_user_token_is_401_on_next_request(
     client: TestClient, store: InMemoryUserGroupStore
 ) -> None:
@@ -195,6 +212,7 @@ def test_deleted_user_token_is_401_on_next_request(
     assert _me(client, token)[0] == 401
 
 
+@pytest.mark.spec("001", "FR-015")
 def test_wrong_password_and_unknown_email_look_identical(client: TestClient) -> None:
     wrong = client.post("/auth/login", json={"email": "alice@example.com", "password": "nope"})
     unknown = client.post("/auth/login", json={"email": "eve@example.com", "password": "nope"})

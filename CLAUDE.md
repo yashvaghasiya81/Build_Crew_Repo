@@ -3,13 +3,38 @@
 A chatbot that answers logged-in users' questions from company documents (vector route)
 and data tables (SQL route), where each user sees only what they're allowed to see.
 
-Full plan, decisions and build phases: `docs/plans/PLAN_v4.md` — that file is the source
-of truth. Don't restate its content here; update it instead when decisions change.
+Product goal, architecture decisions and roadmap: `docs/product-brief.md`. Feature detail lives
+in `specs/<NNN-feature>/`. Don't restate either here; update them instead when decisions change.
 
 ## Architecture at a glance
 - 2 pipelines: ingestion (docs → pgvector, tables → SQL) and question → answer.
 - Question pipeline, 3 layers: (1) intent + access check + semantic cache, (2) retrieval/rerank
   or text-to-SQL, (3) output guardrail. Agents are orchestrated with Google ADK (`LiteLlm` models).
+
+## How we build: spec-driven (GitHub Spec Kit)
+- Principles: `.specify/memory/constitution.md`. Each feature lives in `specs/<NNN-feature>/`
+  (`spec.md` → `plan.md` → `tasks.md`), and that spec is the source of truth for what the feature does.
+- **3 files only** per spec folder: never create `research.md`, `data-model.md`, `quickstart.md`,
+  `contracts/` or `checklists/`, even though `/speckit-plan` and `/speckit-specify` suggest them;
+  put that content in `plan.md`'s Decisions / Data model / Interfaces / How to verify sections.
+  `tests/unit/test_spec_structure.py` enforces it.
+- Flow: `/speckit-specify` → `/speckit-plan` → `/speckit-tasks` → `/speckit-implement`
+  (`/speckit-clarify` and `/speckit-analyze` are optional).
+- Requirements are EARS ("WHEN …, THE SYSTEM SHALL …" / "IF …, THEN THE SYSTEM SHALL …").
+  If a change alters behavior, update the spec in the same PR.
+- **Testing: LIGHT MODE** (`.claude/rules/testing.md`): only one security test per invariant a
+  feature touches plus one smoke test per route; skip unit tests per requirement, Playwright and
+  performance tests, and skip tasks.md test tasks that aren't security tests. While building, run
+  only the test file you touched; run the full suite once at the end of a spec. When a spec is
+  Implemented, `tests/unit/test_spec_coverage.py` requires a tagged test only for requirements
+  whose test path is in `tests/security/`.
+
+Step-by-step commands for people: `docs/FEATURE_WORKFLOW.md`.
+
+## Subagents: disabled
+The subagents are switched off to save time and usage. Their files are in
+`.claude/agents-disabled/`; move that folder back to `.claude/agents/` to turn them on again.
+Do every step in the main session.
 
 ## Module convention (`src/rag/<module>/`)
 - `__init__.py` — the public API: what other modules may import.
@@ -31,7 +56,7 @@ of truth. Don't restate its content here; update it instead when decisions chang
    "other users' records" is enforced by chunk/row ownership, not name matching.
 
 ## Commands
-- `uv run ruff check . && uv run mypy src && uv run pytest` — must exit 0 before any PR.
+- `uv run ruff check . && uv run mypy src && uv run pytest` — must exit 0 before any PR (once per spec, not per task).
 - `uv run pytest tests/security` — must pass standalone.
 - `docker compose up` — postgres (pgvector), redis, api, worker, web.
 

@@ -13,4 +13,4 @@ Applies to: `access/`, `retrieval/`, `sql/`, `cache/`, `guardrail/`.
 6. "No access" and "no data" must look identical to the user — no fallback may leak which one
    it was.
 
-See `docs/plans/PLAN_v4.md` for the full rationale behind each of these.
+See `docs/product-brief.md` for the full rationale behind each of these.

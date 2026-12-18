@@ -10,13 +10,22 @@ from sqlalchemy import text
 from sqlalchemy.orm import Session
 
 Route = Literal["vector", "sql", "both", "unclear", "refused"]
+Intent = Literal["vector", "sql", "both", "unclear"]
+Fallback = Literal["vector_to_sql", "sql_to_vector"]
+Outcome = Literal[
+    "answer", "follow_up", "no_answer", "refused", "not_available", "withheld", "error"
+]
 
 _INSERT = text("""
     INSERT INTO audit_log (request_id, user_id, route, chunk_ids, document_ids,
-                           sql_text, model, guardrail_actions, latency_ms)
+                           sql_text, model, guardrail_actions, latency_ms,
+                           intent, intent_confidence, models, outcome, cache_hit,
+                           sql_reject_reason, sql_row_count, fallback, routes_run)
     VALUES (:request_id, :user_id, :route, CAST(:chunk_ids AS uuid[]),
             CAST(:document_ids AS uuid[]), :sql_text, :model,
-            CAST(:guardrail_actions AS jsonb), :latency_ms)
+            CAST(:guardrail_actions AS jsonb), :latency_ms,
+            :intent, :intent_confidence, CAST(:models AS text[]), :outcome, :cache_hit,
+            :sql_reject_reason, :sql_row_count, :fallback, CAST(:routes_run AS text[]))
 """)
 
 
@@ -31,6 +40,18 @@ class AuditRecord:
     sql_text: str | None = None
     model: str | None = None
     guardrail_actions: Mapping[str, Any] = field(default_factory=dict)
+    # Spec 003 (migration 0003).
+    intent: Intent | None = None
+    intent_confidence: float | None = None
+    models: Sequence[str] = ()
+    outcome: Outcome = "answer"
+    cache_hit: bool = False
+    # Spec 004 (migration 0004). `sql_text` above holds the query as run, or the raw
+    # generated text when rejected; never any row values.
+    sql_reject_reason: str | None = None
+    sql_row_count: int | None = None
+    fallback: Fallback | None = None
+    routes_run: Sequence[str] = ()
 
 
 def write_audit(session: Session, record: AuditRecord) -> None:
@@ -47,5 +68,14 @@ def write_audit(session: Session, record: AuditRecord) -> None:
             "model": record.model,
             "guardrail_actions": json.dumps(dict(record.guardrail_actions)),
             "latency_ms": record.latency_ms,
+            "intent": record.intent,
+            "intent_confidence": record.intent_confidence,
+            "models": list(record.models),
+            "outcome": record.outcome,
+            "cache_hit": record.cache_hit,
+            "sql_reject_reason": record.sql_reject_reason,
+            "sql_row_count": record.sql_row_count,
+            "fallback": record.fallback,
+            "routes_run": list(record.routes_run),
         },
     )

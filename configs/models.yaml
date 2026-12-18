@@ -1,15 +1,16 @@
 # task -> primary/fallback model + data_class (synthetic_only | internal).
 # The app refuses to start if DATA_MODE=real and any task maps to a synthetic_only model.
-# Placeholder mappings — finalize exact model ids during Phase 1 (shared/llm.py model router).
+# Free tier only for now (Gemini primary, Groq fallback); keys GEMINI_API_KEY / GROQ_API_KEY in .env.
+# LiteLLM model id = "<provider>/<model>".
 
 intent:
-  primary: { provider: gemini, model: TBD, data_class: synthetic_only }
-  fallback: { provider: groq, model: TBD, data_class: synthetic_only }
+  primary: { provider: gemini, model: gemini-2.5-flash, data_class: synthetic_only }
+  fallback: { provider: groq, model: llama-3.3-70b-versatile, data_class: synthetic_only }
 
 sql:
-  primary: { provider: gemini, model: TBD, data_class: synthetic_only }
-  fallback: { provider: groq, model: TBD, data_class: synthetic_only }
+  primary: { provider: gemini, model: gemini-2.5-flash, data_class: synthetic_only }
+  fallback: { provider: groq, model: llama-3.3-70b-versatile, data_class: synthetic_only }
 
 answer:
-  primary: { provider: anthropic, model: TBD, data_class: internal }
-  fallback: { provider: gemini, model: TBD, data_class: synthetic_only }
+  primary: { provider: gemini, model: gemini-2.5-flash, data_class: synthetic_only }
+  fallback: { provider: groq, model: llama-3.3-70b-versatile, data_class: synthetic_only }

@@ -55,10 +55,15 @@ services:
 
   web:
     build: ./web
+    environment:
+      # The browser calls the API directly; keep in step with WIDGET_ORIGIN in .env.
+      VITE_API_URL: ${VITE_API_URL:-http://localhost:8000}
     ports:
       - "5173:5173"
     depends_on:
       - api
+    volumes:
+      - ./web/src:/app/src
 
 volumes:
   pgdata:

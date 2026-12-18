@@ -22,6 +22,16 @@ class Settings(BaseSettings):
     jwt_ttl_minutes: int = Field(default=15, gt=0, le=60)
     data_mode: DataMode = "synthetic"
     models_config: Path = REPO_ROOT / "configs" / "models.yaml"
+    rag_config: Path = REPO_ROOT / "configs" / "rag_config.yaml"
+    guardrail_config: Path = REPO_ROOT / "configs" / "guardrail.yaml"
+    # The only browser origin allowed to call the API cross-origin (spec 003 FR-050).
+    widget_origin: str = "http://localhost:5173"
+    # Provider keys for LiteLLM (spec 003). LiteLLM reads them from the process
+    # environment; these let a `.env` file supply them when uvicorn runs outside compose.
+    # Never logged.
+    gemini_api_key: SecretStr | None = None
+    groq_api_key: SecretStr | None = None
+    anthropic_api_key: SecretStr | None = None
 
 
 @lru_cache

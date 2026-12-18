@@ -1,0 +1,248 @@
+"""Model access for every LLM task (spec 003 FR-039 – FR-041; used by spec 004's SQL agent).
+
+- `configs/models.yaml` maps each task (`intent`, `answer`, `sql`) to a primary and a
+  fallback model; no model id is written in code.
+- `ModelRouter.complete(task, instruction, user_content, schema)` calls the primary and,
+  on an error, a timeout or empty output, makes the same call once with the fallback.
+- `AdkBackend` runs each call as a one-shot Google ADK `LlmAgent` on a LiteLLM model, with
+  a constant instruction, a JSON output schema and **no tools**: a model can only write
+  text, never act, so injected text has nothing to take over (spec 003 FR-025).
+
+Variable data (question, turns, retrieved text, rows) only ever goes in `user_content`,
+never in the instruction (security invariant 5).
+"""
+
+import threading
+import uuid
+from collections.abc import Callable, Mapping, Sequence
+from concurrent.futures import ThreadPoolExecutor
+from concurrent.futures import TimeoutError as FutureTimeout
+from dataclasses import dataclass
+from pathlib import Path
+from typing import Any, Protocol
+
+import yaml
+from pydantic import BaseModel
+
+from rag.shared.logging import get_logger
+
+_log = get_logger("rag.llm")
+
+PLACEHOLDER_IDS = {"", "tbd", "todo", "changeme"}
+
+
+class ModelConfigError(RuntimeError):
+    """`configs/models.yaml` lacks a usable model id for a task (raised at startup)."""
+
+
+class ModelUnavailable(RuntimeError):
+    """Both the primary and the fallback model failed for one call."""
+
+
+@dataclass(frozen=True)
+class TaskModel:
+    provider: str
+    model: str
+    data_class: str = "synthetic_only"
+
+    @property
+    def model_id(self) -> str:
+        """The LiteLLM model id, `<provider>/<model>`."""
+        return f"{self.provider}/{self.model}"
+
+
+@dataclass(frozen=True)
+class TaskRoute:
+    primary: TaskModel
+    fallback: TaskModel
+
+
+@dataclass(frozen=True)
+class ModelReply:
+    text: str
+    model: str  # the LiteLLM id of the model that answered
+
+
+def _task_model(raw: Any) -> TaskModel:
+    raw = raw or {}
+    return TaskModel(
+        provider=str(raw.get("provider") or ""),
+        model=str(raw.get("model") or ""),
+        data_class=str(raw.get("data_class") or "synthetic_only"),
+    )
+
+
+def load_model_routes(path: Path) -> dict[str, TaskRoute]:
+    with path.open(encoding="utf-8") as f:
+        config: dict[str, Any] = yaml.safe_load(f) or {}
+    return {
+        task: TaskRoute(_task_model(m.get("primary")), _task_model(m.get("fallback")))
+        for task, m in config.items()
+        if isinstance(m, Mapping)
+    }
+
+
+def check_model_ids(tasks: Sequence[str], path: Path) -> None:
+    """Refuse to start if a task has no usable primary or fallback id (FR-041)."""
+    routes = load_model_routes(path)
+    missing = []
+    for task in tasks:
+        route = routes.get(task)
+        if route is None:
+            missing.append(task)
+            continue
+        for role, model in (("primary", route.primary), ("fallback", route.fallback)):
+            if model.provider.lower() in PLACEHOLDER_IDS or model.model.lower() in PLACEHOLDER_IDS:
+                missing.append(f"{task}.{role}")
+    if missing:
+        raise ModelConfigError("configs/models.yaml has no model id for: " + ", ".join(missing))
+
+
+class LlmBackend(Protocol):
+    """One raw call to one model; returns the model's text (JSON for a schema)."""
+
+    def call(
+        self,
+        model_id: str,
+        instruction: str,
+        user_content: str,
+        schema: type[BaseModel],
+        timeout: float,
+    ) -> str: ...
+
+
+class ModelClient(Protocol):
+    """What the intent, answer and SQL steps code against (fakes implement it in tests)."""
+
+    def complete(
+        self, task: str, instruction: str, user_content: str, schema: type[BaseModel]
+    ) -> ModelReply: ...
+
+
+class ModelRouter:
+    """Primary, then the fallback once on error, timeout or empty output (FR-040)."""
+
+    def __init__(
+        self,
+        routes: Mapping[str, TaskRoute],
+        backend: LlmBackend,
+        timeouts: Mapping[str, float] | None = None,
+        default_timeout: float = 8.0,
+    ) -> None:
+        self._routes = dict(routes)
+        self._backend = backend
+        self._timeouts = dict(timeouts or {})
+        self._default_timeout = default_timeout
+
+    def complete(
+        self, task: str, instruction: str, user_content: str, schema: type[BaseModel]
+    ) -> ModelReply:
+        route = self._routes.get(task)
+        if route is None:
+            raise ModelUnavailable(f"no model route for task {task!r}")
+        timeout = float(self._timeouts.get(task, self._default_timeout))
+        for model in (route.primary, route.fallback):
+            try:
+                text = self._backend.call(
+                    model.model_id, instruction, user_content, schema, timeout
+                )
+            except Exception as exc:  # noqa: BLE001 - any failure moves on to the fallback
+                # The error type only: never the prompt, the reply or a key.
+                _log.warning(
+                    "model_failed", task=task, model=model.model_id, error=type(exc).__name__
+                )
+                continue
+            if text and text.strip():
+                return ModelReply(text=text.strip(), model=model.model_id)
+        raise ModelUnavailable(f"both models failed for task {task!r}")
+
+
+class AdkBackend:
+    """Runs each call as a one-shot ADK `LlmAgent` (no tools, no transfers, no memory).
+
+    Agents are cached per (model, instruction, schema). Every call gets a fresh in-memory
+    session, so nothing carries over between requests or users. The call runs in a worker
+    thread so a slow model can be abandoned at `timeout` (the fallback then runs).
+    """
+
+    APP_NAME = "build_crew"
+
+    def __init__(self, max_workers: int = 8) -> None:
+        self._pool = ThreadPoolExecutor(max_workers=max_workers, thread_name_prefix="llm")
+        self._runners: dict[tuple[str, str, str], Any] = {}
+        self._lock = threading.Lock()
+
+    def call(
+        self,
+        model_id: str,
+        instruction: str,
+        user_content: str,
+        schema: type[BaseModel],
+        timeout: float,
+    ) -> str:
+        future = self._pool.submit(self._run, model_id, instruction, user_content, schema)
+        try:
+            return future.result(timeout=timeout)
+        except FutureTimeout as exc:
+            future.cancel()
+            raise TimeoutError(f"{model_id} timed out after {timeout}s") from exc
+
+    def _runner(self, model_id: str, instruction: str, schema: type[BaseModel]) -> Any:
+        key = (model_id, instruction, schema.__qualname__)
+        with self._lock:
+            if key not in self._runners:
+                # Imported here so modules that only need the Protocols don't load ADK.
+                from google.adk.agents import LlmAgent
+                from google.adk.models.lite_llm import LiteLlm
+                from google.adk.runners import InMemoryRunner
+
+                agent = LlmAgent(
+                    name=f"{schema.__name__.lower()}_agent",
+                    model=LiteLlm(model=model_id),
+                    # A provider function, so ADK never templates `{...}` in the text.
+                    instruction=_constant_instruction(instruction),
+                    output_schema=schema,
+                    tools=[],
+                    include_contents="none",
+                    disallow_transfer_to_parent=True,
+                    disallow_transfer_to_peers=True,
+                )
+                self._runners[key] = InMemoryRunner(agent=agent, app_name=self.APP_NAME)
+            return self._runners[key]
+
+    def _run(
+        self, model_id: str, instruction: str, user_content: str, schema: type[BaseModel]
+    ) -> str:
+        from google.genai import types
+
+        runner = self._runner(model_id, instruction, schema)
+        user_id, session_id = "request", uuid.uuid4().hex
+        runner.session_service.create_session_sync(
+            app_name=self.APP_NAME, user_id=user_id, session_id=session_id
+        )
+        message = types.Content(role="user", parts=[types.Part(text=user_content)])
+        text = ""
+        try:
+            for event in runner.run(user_id=user_id, session_id=session_id, new_message=message):
+                if event.is_final_response() and event.content and event.content.parts:
+                    text = "".join(p.text or "" for p in event.content.parts)
+        finally:
+            runner.session_service.delete_session_sync(
+                app_name=self.APP_NAME, user_id=user_id, session_id=session_id
+            )
+        return text
+
+
+def _constant_instruction(text: str) -> Callable[[Any], str]:
+    def provide(_ctx: Any) -> str:
+        return text
+
+    return provide
+
+
+def load_timeouts(rag_config: Path) -> dict[str, float]:
+    """Per-task timeouts from `configs/rag_config.yaml` `models.timeout_seconds`."""
+    with rag_config.open(encoding="utf-8") as f:
+        config: dict[str, Any] = yaml.safe_load(f) or {}
+    raw = ((config.get("models") or {}).get("timeout_seconds")) or {}
+    return {str(task): float(seconds) for task, seconds in raw.items()}

@@ -1,7 +1,6 @@
 """Structured JSON logging (structlog), one line per event."""
 
 import logging
-import sys
 
 import structlog
 
@@ -16,7 +15,9 @@ def configure_logging(level: str = "INFO") -> None:
             structlog.processors.JSONRenderer(),
         ],
         wrapper_class=structlog.make_filtering_bound_logger(logging.getLevelName(level)),
-        logger_factory=structlog.PrintLoggerFactory(file=sys.stdout),
+        # No file argument: each line goes to the *current* sys.stdout, so redirected or
+        # replaced streams (tests, process managers) are honoured.
+        logger_factory=structlog.PrintLoggerFactory(),
         cache_logger_on_first_use=False,
     )
 
