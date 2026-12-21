@@ -13,11 +13,14 @@ from typing import Any
 import yaml
 from sqlalchemy.orm import Session
 
+from rag.assistant.base import ConversationStore
+from rag.assistant.history_memory import HistoryBackedConversation
 from rag.assistant.redis_conversation import RedisConversationStore
 from rag.assistant.service import ChatAssistant, DbAuditWriter
 from rag.cache import build_cache
 from rag.generation import AnswerWriter
 from rag.guardrail import build_guardrail
+from rag.history import ChatHistory
 from rag.retrieval import PgChunkSearch, RetrievalConfig, Retriever, build_reranker
 from rag.routing import IntentRouter, load_confidence_threshold
 from rag.shared import (
@@ -58,7 +61,8 @@ def _conversation_config(rag_config: Path) -> tuple[int, int]:
     return int(conv.get("turns", 6)), int(conv.get("ttl_seconds", 1800))
 
 
-def build_chat_assistant(settings: Settings) -> ChatAssistant:
+def build_chat_assistant(settings: Settings, history: ChatHistory | None = None) -> ChatAssistant:
+    """`history`, when given, backs conversation memory for reopened chats (spec 014 FR-008)."""
     check_model_ids(LLM_TASKS, settings.models_config)
     export_provider_keys(settings)
 
@@ -84,6 +88,12 @@ def build_chat_assistant(settings: Settings) -> ChatAssistant:
     if reranker is not None:
         reranker.warm()
 
+    conversation: ConversationStore = RedisConversationStore(
+        redis.Redis.from_url(settings.redis_url, decode_responses=True), turns, ttl
+    )
+    if history is not None:
+        conversation = HistoryBackedConversation(conversation, history, turns)
+
     return ChatAssistant(
         input_guard=guardrail,
         intent=IntentRouter(router, load_confidence_threshold(settings.rag_config)),
@@ -97,9 +107,7 @@ def build_chat_assistant(settings: Settings) -> ChatAssistant:
         answerer=AnswerWriter(router, retrieval_config.excerpt_chars),
         output_guard=guardrail,
         audit=DbAuditWriter(sessions),
-        conversation=RedisConversationStore(
-            redis.Redis.from_url(settings.redis_url, decode_responses=True), turns, ttl
-        ),
+        conversation=conversation,
         data_route=build_data_route(engine, AdkQueryWriter(router), settings.rag_config),
         cache=build_cache(settings.rag_config, settings.redis_url, embedder),
     )

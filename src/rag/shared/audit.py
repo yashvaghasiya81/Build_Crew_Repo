@@ -9,8 +9,8 @@ from typing import Any, Literal
 from sqlalchemy import text
 from sqlalchemy.orm import Session
 
-Route = Literal["vector", "sql", "both", "unclear", "refused"]
-Intent = Literal["vector", "sql", "both", "unclear"]
+Route = Literal["vector", "sql", "both", "unclear", "refused", "catalog", "overview"]
+Intent = Literal["vector", "sql", "both", "unclear", "catalog", "overview"]
 Fallback = Literal["vector_to_sql", "sql_to_vector"]
 Outcome = Literal[
     "answer", "follow_up", "no_answer", "refused", "not_available", "withheld", "error"

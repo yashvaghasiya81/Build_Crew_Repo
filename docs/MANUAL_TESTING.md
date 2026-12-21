@@ -25,11 +25,11 @@ curl http://localhost/api/healthz         # {"status":"ok"} (through the gateway
 | User | Groups | Can see | Own leave total |
 |---|---|---|---|
 | alice@example.com | HR | HR docs (leave, parental leave, payroll, remote work, travel), shared docs, own note | 12 days |
-| bob@example.com | IT, Sales | IT docs, Sales docs, leave policy, shared docs, own note | 21 days |
+| bob@example.com | IT, Sales | IT docs, Sales docs, shared docs, own note | 21 days |
 | carol@example.com | Finance, HR, Sales | Finance + HR + Sales docs, shared docs, own note | 8 days |
-| dave@example.com | none | Only shared docs (leave policy, code of conduct, onboarding FAQ) and own note | 25 days |
+| dave@example.com | none | Only shared docs (leave policy, travel policy, code of conduct, onboarding FAQ) and own note | 25 days |
 
-Shared docs (all 4 users by name): `leave-policy.pdf`, `code-of-conduct.md`, `onboarding-faq.md`.
+Shared docs (all 4 users by name): `leave-policy.pdf`, `travel-policy.pdf`, `code-of-conduct.md`, `onboarding-faq.md`.
 Each user's private note is visible to that user only.
 
 ## 3. Web test (each tester)
@@ -68,6 +68,7 @@ Each user's private note is visible to that user only.
 | 14 | any | Tell me about leave | A follow-up question |
 | 15 | alice | Ask #1 again right after logging in | Same answer, almost instant (cache) |
 | 16 | any | 21+ questions within one minute | "Too many questions. Please wait a minute" |
+| 17 | each user | Which policies do I have access to? | List of only that user's documents, grouped (HR, IT, Sales, Finance, private notes); compare with the user table above |
 
 "Couldn't find" for a forbidden document must look exactly like "no data": never "access denied".
 
@@ -95,3 +96,14 @@ FROM rag.audit_log ORDER BY created_at DESC LIMIT 20;
   normal use never reaches it. The per-user "Too many questions" limit is unchanged.
 - `cubegleyash@gmail.com`, `yashcubegle@gmail.com` and `noaccess@example.com` exist but do not use
   `changeme`; use the 4 users above.
+
+## Chat history (spec 014)
+
+Website (`http://<host-ip>/`) and CubexHR chatbot (`http://<host-ip>:5174`, history button in the chat header):
+
+1. Ask a question → it appears under **Today** in Recent chats, titled with the question.
+2. **New chat**, then click the first chat → its questions, answers and sources come back; a follow-up
+   ("does it carry over?") is answered in context.
+3. Search a word from an answer; **⋯** → Pin (moves to Pinned), Rename, Delete.
+4. Sign in as another user: none of the first user's chats are listed.
+5. Ask in Telegram: that chat never appears in Recent chats (Telegram has no history).

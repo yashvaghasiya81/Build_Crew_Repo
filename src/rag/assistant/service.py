@@ -15,6 +15,7 @@ counts and timings, never question, answer or chunk text (FR-007).
 """
 
 import contextvars
+import re
 import time
 import uuid
 from collections.abc import Sequence
@@ -47,7 +48,9 @@ from rag.shared import (
     QueryResult,
     RetrievedChunk,
     Turn,
+    VisibleDocument,
     get_logger,
+    readable_title,
     write_audit,
 )
 from rag.shared.audit import Fallback, Intent, Outcome
@@ -127,6 +130,14 @@ class ChatAssistant:
     # --- the pipeline -------------------------------------------------------------------
 
     def _run(self, user: User, question: str, history: Sequence[Turn], trace: _Trace) -> ChatResult:
+        if is_catalog_question(question):
+            # Spec 013 FR-010: a question made only of list-my-documents words holds no
+            # instruction, and the answer is written in code from the user's own ACL, so it
+            # skips the classifier (which scores "which policies access i have" 1.0).
+            trace.guardrail_actions["input"] = {"injection": False, "catalog_shortcut": True}
+            trace.intent = IntentResult("catalog", 1.0, None, ())
+            trace.route = "catalog"
+            return self._catalog(user, trace)
         verdict = self._input_guard.check_input(question)
         trace.guardrail_actions["input"] = dict(verdict.actions)
         if not verdict.allowed:
@@ -162,9 +173,45 @@ class ChatAssistant:
             return self._sql(user, question, history, trace)
         if intent.label == "both":
             return self._both(user, question, history, trace)
+        if intent.label == "catalog":
+            return self._catalog(user, trace)
+        if intent.label == "overview":
+            return self._overview(user, question, history, trace)
         return self._vector(user, question, history, trace)
 
     # --- the routes ---------------------------------------------------------------------
+
+    def _overview(
+        self, user: User, question: str, history: Sequence[Turn], trace: _Trace
+    ) -> ChatResult:
+        """Spec 013: a question about a whole area ("HR policies"). Every document of that area the
+        user may see is given to the answer model, so none is left out the way a top-k search
+        would; with no area named, the normal document route answers."""
+        documents = self._retriever.list_documents(user)
+        chosen = documents_for_areas(question, documents)
+        if not chosen:
+            return self._vector(user, question, history, trace)
+        trace.routes_run.append("overview")
+        ids = [d.document_id for d in chosen if d.document_id is not None]
+        chunks = self._retriever.document_chunks(
+            user, ids[:OVERVIEW_MAX_DOCUMENTS], OVERVIEW_CHUNKS
+        )
+        trace.chunks = chunks
+        if not chunks:
+            return self._couldnt_find("overview")
+        return self._documents_answer(
+            user, question, chunks, history, "overview", trace, cover_all=True
+        )
+
+    def _catalog(self, user: User, trace: _Trace) -> ChatResult:
+        """Spec 013: the titles `user` may see, written in code (no answer model, no cache)."""
+        documents = self._retriever.list_documents(user)
+        trace.routes_run.append("catalog")
+        if not documents:
+            draft = ChatResult("answer", responses.NO_DOCUMENTS, (), "catalog")
+        else:
+            draft = ChatResult("answer", catalog_text(documents), (), "catalog")
+        return self._guard(user, draft, trace)
 
     def _vector(
         self, user: User, question: str, history: Sequence[Turn], trace: _Trace
@@ -256,8 +303,15 @@ class ChatAssistant:
         history: Sequence[Turn],
         route: RouteTaken,
         trace: _Trace,
+        cover_all: bool = False,
     ) -> ChatResult:
-        answer = self._answerer.answer(question, chunks, history)
+        if cover_all:
+            answer = self._answerer.answer(question, chunks, history, cover_all=True)
+            if answer is not None:
+                titles = [readable_title(c.document_title) for c in chunks]
+                answer = replace(answer, text=paragraph_per_title(answer.text, titles))
+        else:
+            answer = self._answerer.answer(question, chunks, history)
         return self._finish_answer(user, answer, route, trace)
 
     def _rows_answer(
@@ -436,3 +490,135 @@ class DbAuditWriter:
         user_id = record.user_id or uuid.UUID(int=0)
         with self._sessions(user_id) as session:
             write_audit(session, record)
+
+
+# --- spec 013: the document list -------------------------------------------------------
+
+_AREA_NAMES = {"hr": "HR", "it": "IT", "private": "Your private notes"}
+_SOURCE_NAMES = {"gdrive": "Google Drive", "onedrive": "OneDrive", "sharepoint": "SharePoint"}
+
+
+def _area(doc: VisibleDocument) -> str:
+    """The group heading for one document: its top folder for local files, else the source."""
+    if doc.source != "local":
+        return _SOURCE_NAMES.get(doc.source, doc.source.title())
+    folder = doc.source_id.split("/", 1)[0] if "/" in doc.source_id else "General"
+    return _AREA_NAMES.get(folder.lower(), folder.replace("-", " ").replace("_", " ").title())
+
+
+def display_name(doc: VisibleDocument) -> str:
+    """A readable name for one document (spec 013 FR-006), e.g. "Onboarding FAQ"."""
+    return readable_title(doc.title, doc.source, doc.source_id)
+
+
+def catalog_text(documents: Sequence[VisibleDocument]) -> str:
+    """The list answer: an intro line, then each area with readable document names
+    (spec 013 FR-001, FR-006)."""
+    areas: dict[str, list[str]] = {}
+    for doc in documents:
+        areas.setdefault(_area(doc), []).append(display_name(doc))
+    order = sorted(areas, key=lambda a: (a == "Your private notes", a.lower()))
+    lines = [responses.CATALOG_INTRO.format(count=len(documents))]
+    for area in order:
+        lines.append("")
+        lines.append(f"{area}:")
+        lines.extend(f"\u2022 {title}" for title in sorted(areas[area], key=str.lower))
+    return "\n".join(lines)
+
+
+# --- spec 013: questions about a whole area ---------------------------------------------
+
+# How much of each document the overview answer sees, and at most how many documents.
+OVERVIEW_CHUNKS = 2
+OVERVIEW_MAX_DOCUMENTS = 12
+
+# Words that name an area in a question -> the area heading `_area` gives its documents.
+_AREA_WORDS = {
+    "HR": ("hr", "human resources", "human resource", "people team"),
+    "Finance": ("finance", "financial", "accounting", "accounts"),
+    "Sales": ("sales", "selling"),
+    "IT": ("information technology", "tech", "technical"),
+    "Google Drive": ("google drive", "drive"),
+    "Your private notes": (
+        "my notes",
+        "my note",
+        "private note",
+        "private notes",
+        "personal notes",
+    ),
+}
+# "it" is an everyday word, so IT counts only written in capitals or next to a document word.
+_IT_PATTERN = re.compile(
+    r"\bit[- ](?:policies|policy|documents|docs|related|team)\b", re.IGNORECASE
+)
+_IT_CAPS = re.compile(r"\bIT\b")
+
+
+def _names_area(question: str, area: str) -> bool:
+    text = question.lower()
+    if area == "IT" and (_IT_CAPS.search(question) or _IT_PATTERN.search(question)):
+        return True
+    words = _AREA_WORDS.get(area, (area.lower(),))
+    return any(re.search(rf"\b{re.escape(w)}\b", text) for w in words)
+
+
+def documents_for_areas(
+    question: str, documents: Sequence[VisibleDocument]
+) -> list[VisibleDocument]:
+    """The user's documents in every area the question names (spec 013 FR-007). Private notes
+    only when the question asks for them."""
+    areas = {_area(d) for d in documents}
+    named = {a for a in areas if _names_area(question, a)}
+    return [d for d in documents if _area(d) in named]
+
+
+def paragraph_per_title(text: str, titles: Sequence[str]) -> str:
+    """Start each "Title:" the model wrote mid-text on its own paragraph (spec 013 FR-009)."""
+    out = text.strip()
+    for title in dict.fromkeys(t for t in titles if t):
+        out = re.sub(rf"\s+(?={re.escape(title)}:)", "\n\n", out)
+    return re.sub(r"\n{3,}", "\n\n", out)
+
+
+# --- spec 013 FR-010: "which documents can I access?" without the classifier --------------
+
+# Every word of such a question must be one of these (after the normalising below); any other
+# word sends the question through the normal input check and intent step.
+_CATALOG_WORDS = frozenset(
+    ["which", "what", "whats", "list", "show", "tell", "give", "me", "my", "i", "im", "do", "does", "did", "have", "has", "got", "can", "could", "may", "might", "see", "read", "view", "open", "use", "get", "access", "accessible", "allowed", "permitted", "permission", "permissions", "right", "rights", "to", "the", "a", "an", "all", "of", "for", "am", "are", "is", "on", "in", "about", "ask", "available", "there", "any", "please", "us", "you", "we", "our", "under", "with", "documents", "document", "files", "file", "docs", "doc", "policy"]
+)
+# At least one of these must appear, so "what can I do" is not a document-list question.
+_CATALOG_CORE = frozenset(
+    {
+        "document",
+        "documents",
+        "file",
+        "files",
+        "docs",
+        "doc",
+        "policy",
+        "access",
+        "permission",
+        "permissions",
+    }
+)
+# ... and one of these, so a follow-up such as "the policy" stays a normal question.
+_CATALOG_ASK = frozenset({"which", "what", "whats", "list", "show"})
+_CATALOG_MAX_WORDS = 12
+
+
+def is_catalog_question(question: str) -> bool:
+    """True when the whole question only asks which documents/policies the user may see."""
+    text = question.lower().replace("\u2019", "'")
+    text = re.sub(r"'s\b|'", " ", text)
+    text = re.sub(r"\bpolic\w*", "policy", text)
+    words = re.findall(r"[a-z]+", text)
+    if not words or len(words) > _CATALOG_MAX_WORDS:
+        return False
+    if re.search(r"[^a-z\s?.!,']", question.lower().replace("\u2019", "'")):
+        return False  # digits, quotes, colons, brackets ...: not a plain list question
+    return (
+        all(w in _CATALOG_WORDS for w in words)
+        and any(w in _CATALOG_CORE for w in words)
+        and any(w in _CATALOG_ASK for w in words)
+    )

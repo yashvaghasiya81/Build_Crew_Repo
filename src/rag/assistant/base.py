@@ -21,10 +21,11 @@ from rag.shared import (
     QueryResult,
     RetrievedChunk,
     Turn,
+    VisibleDocument,
 )
 
 ResponseKind = Literal["answer", "follow_up", "no_answer", "refused", "withheld"]
-RouteTaken = Literal["vector", "sql", "both", "unclear", "refused"]
+RouteTaken = Literal["vector", "sql", "both", "unclear", "refused", "catalog", "overview"]
 
 
 @dataclass(frozen=True)
@@ -54,6 +55,16 @@ class IntentStep(Protocol):
 class RetrieveStep(Protocol):
     def retrieve(self, question: str, user: User) -> list[RetrievedChunk]: ...
 
+    def list_documents(self, user: User) -> list[VisibleDocument]:
+        """Every document `user` may see, metadata only (spec 013 FR-002)."""
+        ...
+
+    def document_chunks(
+        self, user: User, document_ids: Sequence[uuid.UUID], per_document: int = 2
+    ) -> list[RetrievedChunk]:
+        """The opening chunks of the given documents `user` may see (spec 013 overview)."""
+        ...
+
 
 class DataStep(Protocol):
     """The SQL route (spec 004): write, validate and run one query for `user`.
@@ -70,6 +81,7 @@ class AnswerStep(Protocol):
         chunks: Sequence[RetrievedChunk],
         history: Sequence[Turn],
         data: QueryResult | None = None,
+        cover_all: bool = False,
     ) -> AnswerDraft | None:
         """None when no valid citation remains (003 FR-028). `data` holds the user's rows
         on the `sql` and `both` routes (spec 004), passed as quoted data only."""

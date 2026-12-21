@@ -7,11 +7,16 @@
 // - Host mode (spec 012, `data-host-session`): the sign-in comes from the host page through
 //   hostSession; no login form, no Log out here, no chat button until a session is set. A 401
 //   clears it and tells the host; the host clearing it closes the panel and drops the chat.
+// - Chat history (spec 014): the header's history button swaps the chat for the "Recent chats"
+//   list; opening a chat there loads it back into the panel. The current chat stays mounted
+//   (hidden) while the list is shown, so going back keeps it as it was.
 
 import { FormEvent, KeyboardEvent, useEffect, useRef, useState, useSyncExternalStore } from "react";
-import { LoginRefused, login, logout } from "./api";
+import { LoginRefused, Unauthorized, login, logout } from "./api";
 import { TEXT } from "./brand";
-import { ChatView } from "./Chat";
+import { ChatView, Message, toMessages } from "./Chat";
+import { ChatHistory, HistoryIcon } from "./ChatHistory";
+import { getConversation, newChatId } from "./history";
 import { hostSession } from "./hostSession";
 import { ChatIcon, CloseIcon, EyeIcon, LogoMark, LogoutIcon, PlusIcon } from "./icons";
 
@@ -23,14 +28,68 @@ export default function App({ title, hostMode = false }: { title: string; hostMo
   const token = hostMode ? host?.token ?? null : ownToken;
   const email = hostMode ? host?.email ?? "" : ownEmail;
   const [notice, setNotice] = useState<string | null>(null);
-  const [chatNumber, setChatNumber] = useState(0); // bumped by "New chat" to start over
+  // The chat on screen, tied to the token it belongs to: after a sign-out or a different
+  // sign-in it is never shown again (a fresh chat replaces it).
+  const [current, setCurrent] = useState<{ token: string | null; id: string; messages: Message[] }>(
+    () => ({ token, id: newChatId(), messages: [] }),
+  );
+  const [view, setView] = useState<"chat" | "history">("chat");
+  const [refreshKey, setRefreshKey] = useState(0); // bumped when an answer is saved
+  const [openError, setOpenError] = useState<string | null>(null);
   const launcher = useRef<HTMLButtonElement>(null);
   const panel = useRef<HTMLDivElement>(null);
 
   // Move focus into the panel when it opens (first field, or the question box).
   useEffect(() => {
-    if (open) panel.current?.querySelector<HTMLElement>("input, textarea")?.focus();
-  }, [open, token, chatNumber]);
+    if (open) {
+      const area = panel.current?.querySelector<HTMLElement>(view === "history" ? ".bc-history" : ".bc-body");
+      area?.querySelector<HTMLElement>("input, textarea")?.focus();
+    }
+  }, [open, token, current.id, view]);
+
+  // A new token (sign-in, another user, sign-out) always starts from a fresh, empty chat.
+  useEffect(() => {
+    if (current.token !== token) {
+      setCurrent({ token, id: newChatId(), messages: [] });
+      setView("chat");
+      setOpenError(null);
+    }
+  }, [token, current.token]);
+
+  const startNew = () => {
+    setOpenError(null);
+    setCurrent({ token, id: newChatId(), messages: [] });
+    setView("chat");
+  };
+
+  const onUnauthorized = () => {
+    if (hostMode) hostSession.expired();
+    else {
+      setNotice(TEXT.sessionEnded);
+      signOut();
+    }
+  };
+
+  const openChat = async (id: string) => {
+    setOpenError(null);
+    if (!token) return;
+    if (id === current.id) {
+      setView("chat");
+      return;
+    }
+    try {
+      const detail = await getConversation(token, id);
+      if (!detail) {
+        setRefreshKey((n) => n + 1); // gone (deleted elsewhere): refresh the list
+        return;
+      }
+      setCurrent({ token, id, messages: toMessages(detail.turns) });
+      setView("chat");
+    } catch (err) {
+      if (err instanceof Unauthorized) onUnauthorized();
+      else setOpenError("That chat couldn't be opened. Try again in a moment.");
+    }
+  };
 
   const close = () => {
     setOpen(false);
@@ -70,8 +129,15 @@ export default function App({ title, hostMode = false }: { title: string; hostMo
             {token && <span className="bc-who">{email}</span>}
           </div>
           {token && (
+            <button type="button" className={`bc-icon-btn${view === "history" ? " bc-icon-btn-on" : ""}`}
+                    aria-label="Recent chats" title="Recent chats" aria-pressed={view === "history"}
+                    onClick={() => setView((v) => (v === "history" ? "chat" : "history"))}>
+              <HistoryIcon />
+            </button>
+          )}
+          {token && (
             <button type="button" className="bc-icon-btn" aria-label={TEXT.newChat} title={TEXT.newChat}
-                    onClick={() => setChatNumber((n) => n + 1)}>
+                    onClick={startNew}>
               <PlusIcon />
             </button>
           )}
@@ -89,11 +155,25 @@ export default function App({ title, hostMode = false }: { title: string; hostMo
         </header>
 
         {token ? (
-          <ChatView key={`${token}:${chatNumber}`} token={token} email={email}
-                    onUnauthorized={() => {
-                      if (hostMode) hostSession.expired();
-                      else { setNotice(TEXT.sessionEnded); signOut(); }
-                    }} />
+          <>
+            {openError && <p className="bc-open-error" role="alert">{openError}</p>}
+            <div className="bc-body" hidden={view === "history"}>
+              {current.token === token && (
+                <ChatView key={`${token}:${current.id}`} token={token} email={email}
+                          sessionId={current.id} initial={current.messages}
+                          onUnauthorized={onUnauthorized}
+                          onSaved={() => setRefreshKey((n) => n + 1)} />
+              )}
+            </div>
+            {view === "history" && (
+              <div className="bc-history">
+                <ChatHistory token={token} activeId={current.id} refreshKey={refreshKey}
+                             onOpen={(id) => void openChat(id)} onNew={startNew}
+                             onDeleted={(id) => { if (id === current.id) startNew(); }}
+                             onUnauthorized={onUnauthorized} />
+              </div>
+            )}
+          </>
         ) : (
           <LoginForm notice={notice}
                      onLogin={(t, e) => { setNotice(null); setToken(t); setEmail(e); }} />

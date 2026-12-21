@@ -5,7 +5,7 @@ from __future__ import annotations
 from collections import Counter
 from collections.abc import Iterable
 
-ROUTES = ("vector", "sql", "both", "unclear", "refused")
+ROUTES = ("vector", "sql", "both", "unclear", "refused", "catalog", "overview")
 
 
 def accuracy(pairs: Iterable[tuple[str, str]]) -> float | None:

@@ -10,6 +10,7 @@ visible rows (FR-021). `relaxed_order` may return rows slightly out of order, so
 result is materialized and re-sorted by distance.
 """
 
+import uuid
 from collections.abc import Sequence
 from typing import Any
 
@@ -18,7 +19,7 @@ from sqlalchemy.orm import Session
 
 from rag.access import User
 from rag.retrieval.config import RetrievalConfig
-from rag.shared import RetrievedChunk
+from rag.shared import RetrievedChunk, VisibleDocument
 
 # The app-level ACL filter. Bind parameters only; the user's groups come from the DB via
 # `access` for this request, independently of RLS's own `app_current_groups()`.
@@ -52,6 +53,30 @@ _KEYWORD = """
     WHERE q.query IS NOT NULL AND c.tsv @@ q.query AND {acl}
     ORDER BY ts_rank_cd(c.tsv, q.query) DESC, c.id
     LIMIT :n
+"""
+
+
+# The documents a user may see (spec 013): same ACL as the chunk searches, on `documents`,
+# whose `documents_acl` RLS policy applies too. Metadata only, no text.
+_DOCUMENTS = """
+    SELECT d.id, d.source, d.source_id, d.title
+    FROM documents d
+    WHERE {acl}
+    ORDER BY d.source, d.source_id
+"""
+
+
+# The first chunks of chosen documents (spec 013 overview): same ACL again, so an id the user
+# may not see returns nothing, whatever the caller passed.
+_DOCUMENT_CHUNKS = """
+    SELECT id, document_id, title, ordinal, text FROM (
+        SELECT c.id, c.document_id, d.title, c.ordinal, c.text,
+               row_number() OVER (PARTITION BY c.document_id ORDER BY c.ordinal) AS nth
+        FROM chunks c JOIN documents d ON d.id = c.document_id
+        WHERE c.document_id = ANY (CAST(:doc_ids AS uuid[])) AND {acl}
+    ) ranked
+    WHERE nth <= :per_document
+    ORDER BY document_id, ordinal
 """
 
 
@@ -102,6 +127,29 @@ class PgChunkSearch:
         rows = session.execute(
             text(self.keyword_sql), {**self._acl_params(user), "question": question, "n": n}
         ).all()
+        return [_chunk(row, rank) for rank, row in enumerate(rows, start=1)]
+
+    @property
+    def documents_sql(self) -> str:
+        return _DOCUMENTS.format(acl=self.acl_filter.replace("c.", "d."))
+
+    def documents(self, session: Session, user: User) -> list[VisibleDocument]:
+        rows = session.execute(text(self.documents_sql), self._acl_params(user)).all()
+        return [VisibleDocument(row.source, row.source_id, row.title, row.id) for row in rows]
+
+    @property
+    def document_chunks_sql(self) -> str:
+        return _DOCUMENT_CHUNKS.format(acl=self.acl_filter)
+
+    def document_chunks(
+        self, session: Session, user: User, document_ids: Sequence[uuid.UUID], per_document: int
+    ) -> list[RetrievedChunk]:
+        params = {
+            **self._acl_params(user),
+            "doc_ids": [str(d) for d in document_ids],
+            "per_document": per_document,
+        }
+        rows = session.execute(text(self.document_chunks_sql), params).all()
         return [_chunk(row, rank) for rank, row in enumerate(rows, start=1)]
 
     @staticmethod

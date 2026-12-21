@@ -26,6 +26,7 @@ from rag.shared import (
     QueryResult,
     RetrievedChunk,
     Turn,
+    VisibleDocument,
 )
 from rag.sql import QueryDraft
 
@@ -129,12 +130,24 @@ class FakeRetrieveStep:
     log: CallLog = field(default_factory=CallLog)
     chunks: Sequence[RetrievedChunk] = ()
     error: Exception | None = None
+    documents: Sequence[VisibleDocument] = ()
 
     def retrieve(self, question: str, user: User) -> list[RetrievedChunk]:
         self.log.calls.append("retrieve")
         if self.error is not None:
             raise self.error
         return list(self.chunks)
+
+    def list_documents(self, user: User) -> list[VisibleDocument]:
+        self.log.calls.append("list_documents")
+        return list(self.documents)
+
+    def document_chunks(
+        self, user: User, document_ids: Sequence[uuid.UUID], per_document: int = 2
+    ) -> list[RetrievedChunk]:
+        self.log.calls.append("document_chunks")
+        wanted = set(document_ids)
+        return [c for c in self.chunks if c.document_id in wanted]
 
 
 @dataclass
@@ -153,6 +166,7 @@ class FakeAnswerStep:
         chunks: Sequence[RetrievedChunk],
         history: Sequence[Turn],
         data: QueryResult | None = None,
+        cover_all: bool = False,
     ) -> AnswerDraft | None:
         """Rows, when given, are echoed in full and cited as their table (spec 004)."""
         self.log.calls.append("answer")

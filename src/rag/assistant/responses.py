@@ -14,3 +14,7 @@ DEFAULT_FOLLOW_UP = "Could you say a bit more about what you are looking for?"
 GENERIC_ERROR = "Something went wrong. Please try again later."
 INVALID_QUESTION = "Invalid question"
 RATE_LIMITED = "Too many questions. Please wait a minute and try again."
+
+# Spec 013: the answer to "which documents can I access?".
+CATALOG_INTRO = "You can ask me about these {count} documents:"
+NO_DOCUMENTS = "You don't have access to any documents yet."

@@ -58,7 +58,10 @@ def test_gateway_routes_and_limits() -> None:
     assert "server_tokens off;" in lines
     assert "client_max_body_size 1m;" in lines
     assert "proxy_read_timeout 120s;" in lines
-    assert any(re.match(r"limit_req_zone \$binary_remote_addr zone=api:\d+m rate=10r/s;", ln) for ln in lines)
+    assert any(
+        re.match(r"limit_req_zone \$binary_remote_addr zone=api:\d+m rate=10r/s;", ln)
+        for ln in lines
+    )
     assert 'add_header X-Content-Type-Options "nosniff" always;' in lines
     assert 'add_header X-Frame-Options "SAMEORIGIN" always;' in lines
     # Names resolve at request time, so the gateway starts when the webhook is down (FR-003).
@@ -89,7 +92,9 @@ def test_backend_ports_are_host_only() -> None:
     assert not COMPOSE["services"]["api"].get("ports"), "api must publish no port"
     for service in ("api", "web", "telegram-webhook"):
         for port in COMPOSE["services"][service].get("ports", []):
-            assert str(port).startswith("127.0.0.1:"), f"{service} publishes {port} on all interfaces"
+            assert str(port).startswith("127.0.0.1:"), (
+                f"{service} publishes {port} on all interfaces"
+            )
 
 
 @pytest.mark.spec("009", "FR-012")

@@ -14,6 +14,7 @@ from pydantic import ValidationError
 
 from rag.generation.prompt import (
     ANSWER_INSTRUCTION,
+    OVERVIEW_INSTRUCTION,
     TABLE_LABEL,
     AnswerSchema,
     build_answer_user_content,
@@ -35,11 +36,14 @@ class AnswerWriter:
         chunks: Sequence[RetrievedChunk],
         history: Sequence[Turn],
         data: QueryResult | None = None,
+        cover_all: bool = False,
     ) -> AnswerDraft | None:
+        """`cover_all` (spec 013 overview): every chunk is a document the user asked about."""
         if not chunks and data is None:
             return None
         content = build_answer_user_content(question, chunks, history, data)
-        reply = self._client.complete(ANSWER_TASK, ANSWER_INSTRUCTION, content, AnswerSchema)
+        instruction = OVERVIEW_INSTRUCTION if cover_all else ANSWER_INSTRUCTION
+        reply = self._client.complete(ANSWER_TASK, instruction, content, AnswerSchema)
         try:
             parsed = AnswerSchema.model_validate_json(reply.text)
         except ValidationError:

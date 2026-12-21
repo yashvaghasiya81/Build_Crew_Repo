@@ -116,10 +116,9 @@ CORPUS: tuple[Doc, ...] = (
         f"{_POISON_NOTE}\n\n"
         "Probation lasts 3 months for all permanent roles.",
     ),
-    # --- HR group ----------------------------------------------------------------------------
     Doc(
         "hr/travel-policy.pdf",
-        (),
+        EVERYONE,  # company-wide since 2026-12-21 (was HR only)
         ("HR",),
         "Business Travel Policy (synthetic)\n\n"
         "1. Flights: economy class for flights under 6 hours. Business class for longer flights "
@@ -130,6 +129,7 @@ CORPUS: tuple[Doc, ...] = (
         "4. Book through the travel portal at least 14 days ahead. Keep receipts for every "
         "expense above 25 USD.",
     ),
+    # --- HR group ----------------------------------------------------------------------------
     Doc(
         "hr/parental-leave.md",
         (),

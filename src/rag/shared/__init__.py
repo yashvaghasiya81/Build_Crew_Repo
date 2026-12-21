@@ -20,6 +20,7 @@ from rag.shared.llm import (
 from rag.shared.logging import configure_logging, get_logger
 from rag.shared.rate_limit import RateLimitConfig, RateLimited, RateLimiter
 from rag.shared.settings import DataMode, Settings, get_settings
+from rag.shared.titles import PRIVATE_NOTE_NAME, is_private_note, readable_title
 from rag.shared.types import (
     AnswerDraft,
     CatalogTable,
@@ -35,10 +36,12 @@ from rag.shared.types import (
     RetrievedChunk,
     Turn,
     ValidQuery,
+    VisibleDocument,
 )
 from rag.shared.usage import TokenMeter, metering, record_tokens
 
 __all__ = [
+    "PRIVATE_NOTE_NAME",
     "AdkBackend",
     "AnswerDraft",
     "AuditRecord",
@@ -70,6 +73,7 @@ __all__ = [
     "TokenMeter",
     "Turn",
     "ValidQuery",
+    "VisibleDocument",
     "check_model_ids",
     "configure_logging",
     "enforce_channel_policy",
@@ -77,11 +81,13 @@ __all__ = [
     "get_embedder",
     "get_logger",
     "get_settings",
+    "is_private_note",
     "load_model_routes",
     "load_timeouts",
     "make_engine",
     "metering",
     "normalize_url",
+    "readable_title",
     "record_tokens",
     "user_session",
     "write_audit",

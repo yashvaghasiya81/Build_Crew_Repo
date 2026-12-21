@@ -72,6 +72,16 @@ button:disabled { cursor: default; }
 }
 .bc-icon-btn:hover { color: var(--c-ink); background: var(--c-tint); }
 
+.bc-icon-btn-on, .bc-icon-btn-on:hover { color: var(--c-primary); background: var(--c-tint); }
+
+/* Chat and "Recent chats" (spec 014): each fills the panel below the header. */
+.bc-body, .bc-history { flex: 1; min-height: 0; display: flex; flex-direction: column; }
+.bc-history .ch { flex: 1; height: auto; }
+.bc-open-error {
+  padding: var(--s-2) var(--s-4); font-size: var(--t-xs);
+  background: var(--c-bad-tint); color: var(--c-bad);
+}
+
 /* Login */
 .bc-login {
   display: grid; gap: var(--s-4); padding: var(--s-5) var(--s-5);
