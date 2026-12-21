@@ -27,5 +27,8 @@ docker exec $Container psql -U rag_owner -d postgres -v ON_ERROR_STOP=1 -c "CREA
 docker cp $Dump "${Container}:/tmp/restore.dump"
 docker exec $Container pg_restore -U rag_owner -d $Database --no-owner --role=rag_owner --exit-on-error /tmp/restore.dump
 docker exec $Container rm -f /tmp/restore.dump
-docker exec $Container psql -U rag_owner -d $Database -c "SELECT 'tenants' AS t, count(*) FROM rag.tenants UNION ALL SELECT 'users', count(*) FROM rag.users UNION ALL SELECT 'documents', count(*) FROM rag.documents UNION ALL SELECT 'chunks', count(*) FROM rag.chunks UNION ALL SELECT 'version ' || version_num, 0 FROM public.alembic_version"
+# pg_dump does not carry database-level settings: re-apply the search path of migration 0005,
+# without which every unqualified query (the whole app) fails on the restored database.
+docker exec $Container psql -U rag_owner -d postgres -v ON_ERROR_STOP=1 -c "ALTER DATABASE `"$Database`" SET search_path = rag, public" | Out-Null
+docker exec $Container psql -U rag_owner -d $Database -c "SELECT 'tenants' AS t, count(*) FROM tenants UNION ALL SELECT 'users', count(*) FROM users UNION ALL SELECT 'documents', count(*) FROM documents UNION ALL SELECT 'chunks', count(*) FROM chunks UNION ALL SELECT 'version ' || version_num, 0 FROM alembic_version"
 Write-Host "Restored $Dump into $Database."
