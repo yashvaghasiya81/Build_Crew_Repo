@@ -79,6 +79,12 @@ mypy_path = "src"
 module = ["pypdfium2", "pytesseract", "openpyxl", "openpyxl.*"]
 ignore_missing_imports = true
 
+[[tool.mypy.overrides]]
+# App tracing packages live in the optional `evals` extra (spec 005); CI's plain `uv sync`
+# does not install them, and app_tracing.py imports them lazily inside a try block.
+module = ["openinference.*", "opentelemetry.*"]
+ignore_missing_imports = true
+
 [tool.pytest.ini_options]
 testpaths = ["tests"]
 pythonpath = ["."]

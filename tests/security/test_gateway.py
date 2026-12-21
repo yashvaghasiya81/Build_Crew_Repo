@@ -86,3 +86,20 @@ def test_backend_ports_are_host_only() -> None:
     for service in ("api", "web", "telegram-webhook"):
         for port in COMPOSE["services"][service].get("ports", []):
             assert str(port).startswith("127.0.0.1:"), f"{service} publishes {port} on all interfaces"
+
+
+@pytest.mark.spec("009", "FR-012")
+def test_traffic_dashboard_is_host_only_and_logs_no_query_or_body() -> None:
+    """GoAccess only reads a log of method, path (no query string), status and timing, and its
+    page and WebSocket are published on the host loopback only (FR-012)."""
+    fmt = re.search(r"log_format goaccess '([^']*)'", NGINX_CONF)
+    assert fmt, "the goaccess log format is missing"
+    for leak in ("$request_uri", "$query_string", "$args", "$request_body", "$http_"):
+        assert leak not in fmt.group(1), f"the dashboard log must not hold {leak}"
+    goaccess = COMPOSE["services"]["goaccess"]
+    for port in goaccess.get("ports", []) + COMPOSE["services"]["gateway"].get("ports", []):
+        if str(port) != "80:80":
+            assert str(port).startswith("127.0.0.1:"), f"{port} is published on all interfaces"
+    assert any(str(v).endswith(":/var/log/gateway:ro") for v in goaccess["volumes"]), (
+        "GoAccess must read the gateway log read-only"
+    )

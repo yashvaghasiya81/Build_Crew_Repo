@@ -23,5 +23,6 @@ answer:
 # model family from the answer model (Qwen), so a model never grades its own answers.
 # Used by evals/ only; the app's own pipeline never calls it.
 judge:
-  primary: { provider: groq, model: openai/gpt-oss-120b, data_class: synthetic_only }
+  # Neither model may also answer questions (FR-015): answer uses Gemini + Groq gpt-oss-120b.
+  primary: { provider: groq, model: qwen/qwen3.8-27b, data_class: synthetic_only }
   fallback: { provider: groq, model: openai/gpt-oss-20b, data_class: synthetic_only }
