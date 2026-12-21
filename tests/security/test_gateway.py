@@ -27,6 +27,10 @@ FORWARDING_HEADERS = {
 }
 
 
+# The gateway's only ports open to other machines: the website and CubexHR (FR-013).
+PUBLIC_ENTRANCES = {"80:80", "5174:5174"}
+
+
 def _directives(conf: str) -> list[str]:
     """Config lines with comments removed."""
     lines = (line.split("#", 1)[0].strip() for line in conf.splitlines())
@@ -98,8 +102,21 @@ def test_traffic_dashboard_is_host_only_and_logs_no_query_or_body() -> None:
         assert leak not in fmt.group(1), f"the dashboard log must not hold {leak}"
     goaccess = COMPOSE["services"]["goaccess"]
     for port in goaccess.get("ports", []) + COMPOSE["services"]["gateway"].get("ports", []):
-        if str(port) != "80:80":
+        if str(port) not in PUBLIC_ENTRANCES:
             assert str(port).startswith("127.0.0.1:"), f"{port} is published on all interfaces"
     assert any(str(v).endswith(":/var/log/gateway:ro") for v in goaccess["volumes"]), (
         "GoAccess must read the gateway log read-only"
     )
+
+
+@pytest.mark.spec("009", "FR-013")
+def test_hrms_entrance_serves_api_on_the_same_origin_and_widget_has_no_port() -> None:
+    """CubexHR goes through the gateway's :5174 entrance, which routes /api/ to the API (prefix
+    removed) and everything else to the widget; the widget container publishes no port (FR-013)."""
+    block = NGINX_CONF.split("listen 5174;", 1)[1].split("server {", 1)[0]
+    assert "location /api/" in block and "api:8000" in block
+    assert "rewrite ^/api/(.*)$ /$1 break;" in block
+    assert "limit_req zone=api" in block
+    assert "widget:5174" in block
+    assert not COMPOSE["services"]["widget"].get("ports"), "widget must publish no port"
+    assert "Authorization" not in block, "the gateway must not set identity headers"
