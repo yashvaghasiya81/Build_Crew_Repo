@@ -40,3 +40,4 @@ evals/results/
 backups/
 data/tenants/
 nginx/certs/
+frontend/embed-demo/index.html

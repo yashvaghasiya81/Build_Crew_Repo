@@ -118,6 +118,10 @@ class UserGroupStore(Protocol):
         """The id of the tenant with this slug, or None (spec 015)."""
         ...
 
+    def get_tenant_by_widget_key(self, key: str) -> TenantInfo | None:
+        """The tenant whose widget has this key (spec 018), or None."""
+        ...
+
     def allowed_origins(self) -> frozenset[str]:
         """Every website any active tenant allowed to embed the widget (spec 017 FR-011)."""
         ...

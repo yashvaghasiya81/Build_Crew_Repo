@@ -25,6 +25,9 @@ class InMemoryUserGroupStore:
         self._tenants[slug] = tenant_id
         self._issuers[tenant_id] = oidc_issuer
 
+    def get_tenant_by_widget_key(self, key: str) -> TenantInfo | None:
+        return None
+
     def get_tenant(self, slug: str) -> TenantInfo | None:
         tid = self._tenants.get(slug)
         if tid is None:

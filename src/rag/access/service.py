@@ -1,5 +1,6 @@
 """Entry point of access/: log in, log out, and resolve the caller of each request."""
 
+import re
 import uuid
 
 from rag.access.base import (
@@ -9,6 +10,7 @@ from rag.access.base import (
     IssuedToken,
     LinkCodeStore,
     TelegramGrant,
+    TenantInfo,
     User,
     UserGroupStore,
     UserRecord,
@@ -119,6 +121,13 @@ class AccessService:
         if record is None or not ok or not record.password_hash or not record.usable:
             raise AuthError("invalid credentials")
         return self._auth.issue(record.id)
+
+    def widget_tenant(self, key: str) -> TenantInfo | None:
+        """The ACTIVE tenant owning this widget key (spec 018 FR-002), else None."""
+        if not re.fullmatch(r"[0-9a-f]{64}", key or ""):
+            return None
+        tenant = self._store.get_tenant_by_widget_key(key)
+        return tenant if tenant is not None and tenant.active else None
 
     def allowed_origins(self) -> frozenset[str]:
         """Websites the active tenants allowed (spec 017 FR-011), for CORS."""

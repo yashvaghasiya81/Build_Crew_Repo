@@ -37,6 +37,7 @@ from rag.access import (
 from rag.admin import AdminService, SqlAdminStore
 from rag.api.admin_routes import build_admin_router
 from rag.api.cors import TenantCORSMiddleware
+from rag.api.widget_routes import build_widget_router
 from rag.assistant import (
     ChatAssistant,
     ChatFailed,
@@ -609,6 +610,8 @@ def create_app(
 
     # Spec 017: the admin panel. The role check uses the same per-request DB load as every route.
     app.include_router(build_admin_router(current_user, lambda: get_settings().public_url))
+    # Spec 018: the embeddable widget's public config and chat frame.
+    app.include_router(build_widget_router(get_access_service))
 
     return app
 

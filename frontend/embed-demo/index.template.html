@@ -1,0 +1,25 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Demo customer website (spec 018)</title>
+<style>
+  body { font: 16px/1.5 system-ui, sans-serif; margin: 0; background: #f8fafc; color: #0f172a; }
+  header { background: #0f172a; color: #fff; padding: 20px 32px; font-weight: 700; }
+  main { max-width: 760px; margin: 40px auto; padding: 0 24px; }
+  code { background: #e2e8f0; padding: 2px 6px; border-radius: 4px; }
+</style>
+</head>
+<body>
+<header>Example Corp intranet (a customer's own website)</header>
+<main>
+  <h1>Welcome</h1>
+  <p>This page stands for a customer's website. It embeds the assistant with one line:</p>
+  <p><code>&lt;script src="__BASE__/widget.js" data-key="…" async&gt;&lt;/script&gt;</code></p>
+  <p>On <code>http://localhost:8090</code> (an allowed website) a chat button appears at the bottom right.
+     On <code>http://localhost:8091</code> (not allowed) nothing appears and the API refuses the widget.</p>
+  <p>First open <code>__BASE__</code> once and accept the development certificate.</p>
+</main>
+<script src="__BASE__/widget.js" data-key="__WIDGET_KEY__" async></script>
+</body>
+</html>

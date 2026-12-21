@@ -28,6 +28,7 @@ import csv
 import hashlib
 import io
 import json
+import os
 import sys
 from dataclasses import dataclass
 from datetime import UTC, datetime
@@ -572,9 +573,36 @@ def seed_database(
             conn.execute(text("SELECT pg_advisory_xact_lock(:k)"), {"k": SYNC_LOCK_KEY})
             for tenant in tenants or (cubegle(), acme()):
                 changed += _seed_tenant(conn, tenant, password_hash)
+            if not tenants:
+                _write_embed_demo(conn)
     finally:
         engine.dispose()
     return changed
+
+
+DEMO_TEMPLATE = REPO_ROOT / "frontend" / "embed-demo" / "index.template.html"
+DEMO_PAGE = REPO_ROOT / "frontend" / "embed-demo" / "index.html"
+# Spec 018: the demo customer page (served by the gateway on :8090, allowed; :8091, not allowed).
+DEMO_ORIGIN = "http://localhost:8090"
+
+
+def _write_embed_demo(conn: Connection) -> None:
+    """Allow the demo origin for Cubegle and write the demo page with Cubegle's widget key."""
+    conn.execute(
+        text(
+            "UPDATE tenants SET allowed_origins = array_append(allowed_origins, :o) "
+            "WHERE id = :t AND NOT (:o = ANY(allowed_origins))"
+        ),
+        {"o": DEMO_ORIGIN, "t": CUBEGLE_TENANT},
+    )
+    key = conn.execute(
+        text("SELECT widget_key FROM tenants WHERE id = :t"), {"t": CUBEGLE_TENANT}
+    ).scalar_one()
+    base = os.environ.get("DEMO_WIDGET_BASE", "https://localhost").rstrip("/")
+    page = DEMO_TEMPLATE.read_text(encoding="utf-8")
+    DEMO_PAGE.write_text(
+        page.replace("__BASE__", base).replace("__WIDGET_KEY__", str(key)), encoding="utf-8"
+    )
 
 
 def main(argv: list[str] | None = None) -> int:

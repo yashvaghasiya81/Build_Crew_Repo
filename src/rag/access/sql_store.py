@@ -67,13 +67,19 @@ class SqlUserGroupStore:
             return frozenset(str(o) for o in rows)
 
     def get_tenant(self, slug: str) -> TenantInfo | None:
+        return self._tenant("slug = :v", slug)
+
+    def get_tenant_by_widget_key(self, key: str) -> TenantInfo | None:
+        return self._tenant("widget_key = :v", key)
+
+    def _tenant(self, where: str, value: str) -> TenantInfo | None:
         with self._engine.connect() as conn:
             row = conn.execute(
                 text(
                     "SELECT id, slug, name, status, oidc_issuer, widget_key, allowed_origins, "
-                    "widget_title, widget_color FROM tenants WHERE slug = :slug"
+                    f"widget_title, widget_color FROM tenants WHERE {where}"
                 ),
-                {"slug": slug},
+                {"v": value},
             ).one_or_none()
         if row is None:
             return None
