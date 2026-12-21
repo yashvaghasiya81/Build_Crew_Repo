@@ -25,6 +25,7 @@
       "frontchannelLogout": true,
       "redirectUris": [
         "https://192.168.1.11/sso/login.html",
+        "https://192.168.1.10/sso/login.html",
         "https://localhost/sso/login.html",
         "https://127.0.0.1/sso/login.html"
       ],
