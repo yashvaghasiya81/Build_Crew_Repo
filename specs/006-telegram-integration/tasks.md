@@ -207,6 +207,14 @@ Task: "T006 link-code stores in src/rag/access/memory_store.py and src/rag/acces
 - [ ] T035 Manual, on a phone: open the web app on the PC's LAN address, tap **Connect Telegram**, open the link, ask "What is our leave policy?". Needs `VITE_API_URL` and `WIDGET_ORIGIN` in `.env` set to that LAN address. Covers FR-002, FR-005, FR-018.
 - [ ] T022 and T030 stay open until the manual checks pass; then set spec Status to Implemented.
 
+## Follow-up 2: 24-hour link (FR-019, FR-020)
+
+- [X] T036 Add two tests to tests/security/test_telegram_security.py: `test_bot_link_ends_after_24_hours` (FR-019: a linked chat still gets an answer after its access token expired; after 24 h the renewal is refused and the bot replies `LINK_FIRST`) and `test_refresh_requires_bot_secret_and_live_link` (FR-020: missing or wrong secret, unknown token and unlinked token each get the same 401; a good refresh names the link's user). Run the file and check they fail.
+- [X] T037 Access side: `BotLinkStore` Protocol in src/rag/access/base.py, `TelegramGrant` value type, `new_link_token` and `hash_link_token` in src/rag/access/link_codes.py, `InMemoryBotLinkStore(clock)` in src/rag/access/memory_store.py, `RedisBotLinkStore` in src/rag/access/redis_link_codes.py, and `redeem_link_code` / `refresh_bot_link` / `unlink_bot` in src/rag/access/service.py. Export from src/rag/access/__init__.py.
+- [X] T038 API: `telegram_link_hours` in src/rag/shared/settings.py; redeem returns `link_token` and `link_expires_in`; add `POST /auth/telegram/refresh` and `POST /auth/telegram/unlink` in src/rag/api/main.py behind the bot secret; wire `RedisBotLinkStore` in `_build_access_service`.
+- [X] T039 Bot: `Link` and `Grant` in src/rag/telegram/base.py; `refresh` and `unlink` in src/rag/telegram/api_client.py; store the new fields in src/rag/telegram/redis_links.py and memory_links.py; renew before `/chat` and once after a 401, and revoke on `/logout`, in src/rag/telegram/service.py; the `LINKED` text names the link's hours.
+- [ ] T040 Manual: plan "How to verify" step 6a.
+
 ## Notes
 
 - Test tasks are only T013 and T017 (security) and the smoke test inside T013. Nothing else is tested automatically, per light mode.

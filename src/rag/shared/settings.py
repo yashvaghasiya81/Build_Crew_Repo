@@ -40,6 +40,8 @@ class Settings(BaseSettings):
     telegram_bot_secret: SecretStr | None = None
     # The bot's username without "@", used to build the "Connect Telegram" link (t.me/<name>).
     telegram_bot_username: str | None = None
+    # How long one Telegram link lasts, fixed from the moment it is made (spec 006 FR-019).
+    telegram_link_hours: int = Field(default=24, gt=0, le=24)
     # Where the Telegram bot reaches the API (the bot calls /chat over HTTP).
     api_base_url: str = "http://localhost:8000"
 

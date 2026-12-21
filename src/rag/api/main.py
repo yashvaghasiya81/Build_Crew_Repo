@@ -26,6 +26,7 @@ from rag.access import (
     AccessService,
     AuthError,
     LocalJWTProvider,
+    RedisBotLinkStore,
     RedisLinkCodeStore,
     RedisRevocationStore,
     SqlUserGroupStore,
@@ -90,6 +91,19 @@ class RedeemRequest(BaseModel):
     """The bot sends only the code; it never sends a user id or a chat id (spec 006)."""
 
     code: StrictStr
+
+
+class RedeemResponse(TokenResponse):
+    """A token plus the link token that renews it until the link ends (spec 006 FR-019)."""
+
+    link_token: str
+    link_expires_in: int
+
+
+class LinkTokenRequest(BaseModel):
+    """The bot sends only its link token; the user comes from the stored link (spec 006 FR-020)."""
+
+    link_token: StrictStr
 
 
 class MeResponse(BaseModel):
@@ -181,6 +195,8 @@ def _build_access_service() -> AccessService:
         SqlUserGroupStore(make_engine(settings.database_url)),
         link_codes=RedisLinkCodeStore.from_url(settings.redis_url),
         link_key=settings.jwt_secret.get_secret_value().encode("utf-8"),
+        bot_links=RedisBotLinkStore.from_url(settings.redis_url),
+        bot_link_ttl_seconds=settings.telegram_link_hours * 3600,
     )
 
 
@@ -309,15 +325,9 @@ def create_app(
         link = f"https://t.me/{username}?start={code}" if username else None
         return LinkCodeResponse(code=code, expires_in=LINK_CODE_TTL_SECONDS, telegram_link=link)
 
-    @app.post("/auth/telegram/redeem")
-    def redeem_telegram_code(
-        body: RedeemRequest,
-        service: Service,
-        request: Request,
-        x_bot_secret: Annotated[str | None, Header(alias="X-Bot-Secret")] = None,
-    ) -> TokenResponse:
-        # Only the bot may call this (spec 006 FR-004). Fails closed: if no secret is
-        # configured, nothing matches. Every failure gives the same 401 (FR-003).
+    def require_bot_secret(request: Request, x_bot_secret: str | None) -> None:
+        # Only the bot may call the /auth/telegram/* routes (spec 006 FR-004, FR-020). Fails
+        # closed: if no secret is configured, nothing matches. Every failure is the same 401.
         expected: str | None = request.app.state.bot_secret
         if (
             not expected
@@ -325,11 +335,48 @@ def create_app(
             or not hmac.compare_digest(x_bot_secret.encode("utf-8"), expected.encode("utf-8"))
         ):
             raise _UNAUTHORIZED
+
+    BotSecret = Annotated[str | None, Header(alias="X-Bot-Secret")]
+
+    @app.post("/auth/telegram/redeem")
+    def redeem_telegram_code(
+        body: RedeemRequest, service: Service, request: Request, x_bot_secret: BotSecret = None
+    ) -> RedeemResponse:
+        require_bot_secret(request, x_bot_secret)
         try:
-            issued = service.redeem_link_code(body.code)
+            grant = service.redeem_link_code(body.code)
+        except AuthError:
+            raise _UNAUTHORIZED from None
+        return RedeemResponse(
+            access_token=grant.access_token,
+            expires_in=grant.expires_in,
+            link_token=grant.link_token,
+            link_expires_in=grant.link_expires_in,
+        )
+
+    @app.post("/auth/telegram/refresh")
+    def refresh_telegram_link(
+        body: LinkTokenRequest, service: Service, request: Request, x_bot_secret: BotSecret = None
+    ) -> TokenResponse:
+        # A new 15-minute token while the link lives (FR-019); it never extends the link.
+        require_bot_secret(request, x_bot_secret)
+        try:
+            issued = service.refresh_bot_link(body.link_token)
         except AuthError:
             raise _UNAUTHORIZED from None
         return TokenResponse(access_token=issued.access_token, expires_in=issued.expires_in)
+
+    @app.post("/auth/telegram/unlink", status_code=status.HTTP_204_NO_CONTENT)
+    def unlink_telegram(
+        body: LinkTokenRequest, service: Service, request: Request, x_bot_secret: BotSecret = None
+    ) -> Response:
+        # /logout in the bot (FR-010). An unknown token also gets 204: nothing to tell apart.
+        require_bot_secret(request, x_bot_secret)
+        try:
+            service.unlink_bot(body.link_token)
+        except AuthError:
+            raise _UNAUTHORIZED from None
+        return Response(status_code=status.HTTP_204_NO_CONTENT)
 
     @app.post("/chat")
     def chat(body: ChatRequest, user: CurrentUser, request: Request) -> ChatResponse:

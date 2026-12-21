@@ -8,6 +8,8 @@ and the answer path are the real code. Runs without Postgres or Redis.
 - An unlinked chat never reaches /chat (FR-001); the Telegram chat id never picks a user (FR-006).
 - "No access" and "no data" get the same reply (FR-015).
 - Bot logs hold ids and outcomes only (FR-014).
+- A link renews its 15-minute token for 24 hours, then ends (FR-019); renewal needs the bot
+  secret and a live link token (FR-020).
 """
 
 import uuid
@@ -21,6 +23,7 @@ from structlog.testing import capture_logs
 from rag.access import (
     AccessService,
     AuthError,
+    InMemoryBotLinkStore,
     InMemoryLinkCodeStore,
     InMemoryRevocationStore,
     InMemoryUserGroupStore,
@@ -33,7 +36,7 @@ from rag.shared import get_logger
 from rag.telegram import BotDeps, handle_update
 from rag.telegram import messages as bot_messages
 from rag.telegram.api_client import HttpApiClient
-from rag.telegram.base import AskResult, Update
+from rag.telegram.base import AskResult, Grant, Update
 from rag.telegram.memory_links import InMemoryLinkStore
 from tests.chat_fakes import CallLog, FakeRetrieveStep, chunk, fake_steps
 
@@ -43,6 +46,7 @@ ALICE = uuid.UUID("00000000-0000-0000-0000-00000000a11c")
 BOB = uuid.UUID("00000000-0000-0000-0000-0000000000b0")
 CHAT_ALICE = 42
 CHAT_BOB = 43
+DAY = 24 * 3600
 LEAVE_CHUNK = chunk("Staff get 20 days of annual leave under the leave policy.", "Leave policy")
 
 
@@ -62,7 +66,10 @@ def _stack(chunks: Any = (), clock_now: list[float] | None = None) -> Stack:
     store.add_user(BOB, "bob@example.com", hash_password("unused-2"))
     provider = LocalJWTProvider(SECRET, ttl_minutes=15, revocations=InMemoryRevocationStore())
     codes = InMemoryLinkCodeStore(clock=lambda: now[0])
-    access = AccessService(provider, store, link_codes=codes, link_key=SECRET.encode())
+    bot_links = InMemoryBotLinkStore(clock=lambda: now[0])
+    access = AccessService(
+        provider, store, link_codes=codes, link_key=SECRET.encode(), bot_links=bot_links
+    )
     log = CallLog()
     steps = fake_steps(
         log=log, retriever=FakeRetrieveStep(log=log, chunks=list(chunks)), data_route=None
@@ -91,9 +98,17 @@ class SpyApi:
     def __init__(self, inner: HttpApiClient) -> None:
         self._inner = inner
         self.tokens: list[str] = []
+        self.refreshes = 0
 
-    def redeem(self, code: str) -> tuple[str, int] | None:
+    def redeem(self, code: str) -> Grant | None:
         return self._inner.redeem(code)
+
+    def refresh(self, link_token: str) -> tuple[str, int] | None:
+        self.refreshes += 1
+        return self._inner.refresh(link_token)
+
+    def unlink(self, link_token: str) -> None:
+        self._inner.unlink(link_token)
 
     def ask(self, token: str, question: str, session_id: uuid.UUID) -> AskResult:
         self.tokens.append(token)
@@ -104,7 +119,11 @@ def _bot(stack: Stack) -> tuple[BotDeps, FakeTelegram, SpyApi]:
     api = SpyApi(HttpApiClient(stack.client, BOT_SECRET))
     telegram = FakeTelegram()
     deps = BotDeps(
-        api=api, links=InMemoryLinkStore(), telegram=telegram, logger=get_logger("rag.telegram")
+        api=api,
+        links=InMemoryLinkStore(),
+        telegram=telegram,
+        logger=get_logger("rag.telegram"),
+        clock=lambda: stack.now[0],
     )
     return deps, telegram, api
 
@@ -155,7 +174,7 @@ def test_link_then_ask_returns_cited_answer() -> None:
     stack = _stack(chunks=[LEAVE_CHUNK])
     deps, telegram, _ = _bot(stack)
     _link(stack, deps, CHAT_ALICE, ALICE)
-    assert telegram.last() == bot_messages.LINKED
+    assert telegram.last() == bot_messages.linked(24)
 
     handle_update(_text(CHAT_ALICE, "What is our leave policy?"), deps)
     reply = telegram.last()
@@ -217,3 +236,59 @@ def test_bot_logs_hold_ids_and_outcomes_only() -> None:
     for secret_text in ("Zebra", "Ocelot", "Zircon", code):
         assert secret_text not in dump
     assert any(entry.get("outcome") == "answered" for entry in logs)
+
+
+@pytest.mark.spec("006", "FR-019")
+def test_bot_link_ends_after_24_hours() -> None:
+    stack = _stack(chunks=[LEAVE_CHUNK])
+    deps, telegram, api = _bot(stack)
+    _link(stack, deps, CHAT_ALICE, ALICE)
+
+    # Two hours on, the 15-minute token has expired: the bot renews it with the link token
+    # and answers, with no visit to the web app.
+    stack.now[0] = 2 * 3600.0
+    handle_update(_text(CHAT_ALICE, "What is our leave policy?"), deps)
+    assert "20 days of annual leave" in telegram.last()
+    assert api.refreshes == 1
+    assert stack.provider.verify(api.tokens[-1]).user_id == ALICE  # renewed for the same user
+
+    # Just past 24 hours from the link: renewal is refused, nothing reaches /chat.
+    asked = len(api.tokens)
+    stack.now[0] = DAY + 1.0
+    handle_update(_text(CHAT_ALICE, "What is our leave policy?"), deps)
+    assert telegram.last() == bot_messages.LINK_FIRST
+    assert len(api.tokens) == asked
+    assert deps.links.get(CHAT_ALICE) is None  # the chat must link again
+
+
+@pytest.mark.spec("006", "FR-020")
+def test_refresh_requires_bot_secret_and_live_link() -> None:
+    stack = _stack()
+    grant = stack.access.redeem_link_code(stack.access.create_link_code(ALICE))
+    body = {"link_token": grant.link_token}
+    good = {"X-Bot-Secret": BOT_SECRET}
+
+    missing = stack.client.post("/auth/telegram/refresh", json=body)
+    wrong = stack.client.post("/auth/telegram/refresh", json=body, headers={"X-Bot-Secret": "x"})
+    unknown = stack.client.post(
+        "/auth/telegram/refresh", json={"link_token": "not-a-link-token"}, headers=good
+    )
+    for failed in (missing, wrong, unknown):
+        assert failed.status_code == 401
+        assert failed.json() == missing.json()  # the same body for every failed check
+
+    ok = stack.client.post("/auth/telegram/refresh", json=body, headers=good)
+    assert ok.status_code == 200
+    assert stack.provider.verify(ok.json()["access_token"]).user_id == ALICE
+
+    # A wrong secret cannot unlink; the right one can, and the link token is dead after it.
+    assert (
+        stack.client.post(
+            "/auth/telegram/unlink", json=body, headers={"X-Bot-Secret": "x"}
+        ).status_code
+        == 401
+    )
+    assert stack.client.post("/auth/telegram/unlink", json=body, headers=good).status_code == 204
+    revoked = stack.client.post("/auth/telegram/refresh", json=body, headers=good)
+    assert revoked.status_code == 401
+    assert revoked.json() == missing.json()

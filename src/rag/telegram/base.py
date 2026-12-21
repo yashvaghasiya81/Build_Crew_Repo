@@ -22,10 +22,23 @@ class Update:
 
 @dataclass(frozen=True)
 class Link:
-    """A linked chat: the user's token (from the link code) and the current session id."""
+    """A linked chat: the user's current access token and when it ends (unix seconds), the link
+    token that renews it for the link's life (FR-019), and the current session id."""
 
     token: str
     session_id: uuid.UUID
+    link_token: str
+    token_expires_at: float
+
+
+@dataclass(frozen=True)
+class Grant:
+    """What redeeming a link code returns."""
+
+    access_token: str
+    expires_in: int
+    link_token: str
+    link_expires_in: int
 
 
 @dataclass(frozen=True)
@@ -43,8 +56,16 @@ class TelegramApi(Protocol):
 
 
 class ApiClient(Protocol):
-    def redeem(self, code: str) -> tuple[str, int] | None:
-        """Trade a link code for (access_token, expires_in); None if the code is not accepted."""
+    def redeem(self, code: str) -> Grant | None:
+        """Trade a link code for a token and a link token; None if the code is not accepted."""
+        ...
+
+    def refresh(self, link_token: str) -> tuple[str, int] | None:
+        """A new (access_token, expires_in) for a live link; None if the link has ended."""
+        ...
+
+    def unlink(self, link_token: str) -> None:
+        """Revoke the link token at the API. Best effort: never raises."""
         ...
 
     def ask(self, token: str, question: str, session_id: uuid.UUID) -> AskResult: ...
@@ -57,6 +78,10 @@ class LinkStore(Protocol):
 
     def set_session(self, chat_id: int, session_id: uuid.UUID) -> None:
         """Change the session id and keep the link's time-to-live."""
+        ...
+
+    def set_token(self, chat_id: int, token: str, expires_at: float) -> None:
+        """Store a renewed access token and keep the link's time-to-live."""
         ...
 
     def delete(self, chat_id: int) -> None: ...
