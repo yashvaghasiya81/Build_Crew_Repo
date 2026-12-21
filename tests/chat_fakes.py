@@ -131,9 +131,11 @@ class FakeRetrieveStep:
     chunks: Sequence[RetrievedChunk] = ()
     error: Exception | None = None
     documents: Sequence[VisibleDocument] = ()
+    queries: list[str] = field(default_factory=list)
 
     def retrieve(self, question: str, user: User) -> list[RetrievedChunk]:
         self.log.calls.append("retrieve")
+        self.queries.append(question)
         if self.error is not None:
             raise self.error
         return list(self.chunks)

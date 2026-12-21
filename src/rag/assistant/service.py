@@ -241,7 +241,7 @@ class ChatAssistant:
     def _vector(
         self, user: User, question: str, history: Sequence[Turn], trace: _Trace
     ) -> ChatResult:
-        chunks = self._retrieve(question, user, trace)
+        chunks = self._retrieve(search_question(question, history), user, trace)
         if chunks:
             return self._documents_answer(user, question, chunks, history, "vector", trace)
         if self._data_route is None:  # documents-only deployment: nothing to fall back to
@@ -262,7 +262,7 @@ class ChatAssistant:
             return self._couldnt_find("sql")
         # Empty result, no error: one try on the documents (FR-041).
         trace.fallback = "sql_to_vector"
-        chunks = self._retrieve(question, user, trace)
+        chunks = self._retrieve(search_question(question, history), user, trace)
         if chunks:
             return self._documents_answer(user, question, chunks, history, "vector", trace)
         return self._couldnt_find("sql")
@@ -277,7 +277,10 @@ class ChatAssistant:
         with ThreadPoolExecutor(max_workers=2) as pool:
             # Each thread gets a copy of the context so model calls reach the token meter.
             chunks_f = pool.submit(
-                contextvars.copy_context().run, self._retriever.retrieve, question, user
+                contextvars.copy_context().run,
+                self._retriever.retrieve,
+                search_question(question, history),
+                user,
             )
             data_f = pool.submit(
                 contextvars.copy_context().run, self._data_step().run, question, user, history
@@ -729,6 +732,22 @@ _PROFILE_PATTERN = re.compile(
     r"|who am i|(?:which|what) groups?|my groups?|my role|my account)\b"
 )
 _NOT_PROFILE = re.compile(r"\b(?:notes?|documents?|docs?|files?|leave|polic\w*|salary|payroll)\b")
+
+
+_SHORT_REPLY_WORDS = 4
+
+
+def search_question(question: str, history: Sequence[Turn]) -> str:
+    """Spec 003 FR-059: the text to search with. A short reply to the assistant's own
+    clarifying question ("Which policy?" -> "leave") is searched together with the user's
+    previous question ("leave policy"), so the reply keeps its meaning. Only the user's own
+    earlier words are added, never an answer or document text; the ACL filter is unchanged."""
+    if not history:
+        return question
+    last = history[-1]
+    if not last.answer.rstrip().endswith("?") or len(question.split()) > _SHORT_REPLY_WORDS:
+        return question
+    return f"{question.strip()} {last.question.strip()}"
 
 
 def is_profile_question(question: str) -> bool:
