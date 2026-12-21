@@ -3,9 +3,13 @@
 Run as the database owner (the migrations' role), from `scripts/tenant_db.py`:
 
 - `create`: database `rag_<slug>` (CONNECT revoked from PUBLIC), every migration, the logins
-  `rag_app_<slug>` / `rag_ingest_<slug>` (members of `rag_app` / `rag_ingest`, so the grants and
-  row policies of those roles apply unchanged) with CONNECT on that database only, and their
-  generated passwords written to git-ignored JSON files. The database's `tenants` table keeps
+  `rag_app_<slug>` / `rag_ingest_<slug>` with CONNECT on that database only, and their generated
+  passwords written to git-ignored JSON files (kept when already there). The logins are NOINHERIT
+  members of `rag_app` / `rag_ingest` and every session switches to that role at login
+  (`ALTER ROLE ... SET role`), so the grants and row policies of those roles apply unchanged once
+  connected, but no CONNECT right is inherited: a tenant login opens its own database and no
+  other, not the directory either. `create` also takes CONNECT away from PUBLIC on every other
+  database of the server (owners keep it; the directory grants it to `rag_app` / `rag_ingest`). The database's `tenants` table keeps
   only this tenant's row, copied from the directory.
 - `move`: copies every row of the tenant from the directory into its database, unchanged
   (COPY, triggers off during the copy), fixes the id sequences, fills `user_directory` and sets
@@ -33,7 +37,7 @@ from alembic.config import Config
 from psycopg import sql
 from sqlalchemy.engine import URL, make_url
 
-from rag.shared.db import normalize_url
+from rag.shared.db import load_passwords, login_name, normalize_url
 from rag.shared.settings import REPO_ROOT
 from rag.shared.tenancy import is_valid_slug
 
@@ -95,6 +99,30 @@ def _write_password(directory: Path, file: str, slug: str, password: str) -> Non
     path.write_text(json.dumps(data, indent=2, sort_keys=True), encoding="utf-8")
 
 
+def lock_databases(owner: URL) -> None:
+    """Only owners may connect to any database by default (spec 020 FR-003); the directory also
+    lets in the shared `rag_app` / `rag_ingest` logins. Tenant databases grant their own logins."""
+    directory = owner.database
+    if not directory:
+        raise ProvisionError("the owner URL must name the directory database")
+    with _connect(owner, autocommit=True) as conn:
+        names = [
+            r[0]
+            for r in conn.execute(
+                "SELECT datname FROM pg_database WHERE NOT datistemplate"
+            ).fetchall()
+        ]
+        for name in names:
+            conn.execute(
+                sql.SQL("REVOKE CONNECT ON DATABASE {} FROM PUBLIC").format(sql.Identifier(name))
+            )
+        conn.execute(
+            sql.SQL("GRANT CONNECT ON DATABASE {} TO rag_app, rag_ingest").format(
+                sql.Identifier(directory)
+            )
+        )
+
+
 def create(owner_url: str, slug: str, secrets_dir: Path = SECRETS_DIR) -> str:
     """Create (or bring up to date) the tenant's database and logins. Returns its name."""
     owner = make_url(normalize_url(owner_url))
@@ -119,27 +147,39 @@ def create(owner_url: str, slug: str, secrets_dir: Path = SECRETS_DIR) -> str:
 
     with _connect(owner, autocommit=True) as conn:
         for prefix, file in ROLE_PREFIXES.items():
-            role = f"{prefix}_{database.removeprefix('rag_')}"
-            password = secrets.token_urlsafe(32)
+            role = login_name(prefix, slug)
+            password = load_passwords(secrets_dir / file).get(slug)
             found = conn.execute("SELECT 1 FROM pg_roles WHERE rolname = %s", (role,)).fetchone()
             if found is None:
+                conn.execute(sql.SQL("CREATE ROLE {} LOGIN").format(sql.Identifier(role)))
+            if found is None or not password:
+                password = secrets.token_urlsafe(32)
                 conn.execute(
-                    sql.SQL("CREATE ROLE {} LOGIN INHERIT PASSWORD {} IN ROLE {}").format(
-                        sql.Identifier(role), sql.Literal(password), sql.Identifier(prefix)
-                    )
-                )
-            else:
-                conn.execute(
-                    sql.SQL("ALTER ROLE {} LOGIN PASSWORD {}").format(
+                    sql.SQL("ALTER ROLE {} PASSWORD {}").format(
                         sql.Identifier(role), sql.Literal(password)
                     )
                 )
+                _write_password(secrets_dir, file, slug, password)
+            # No inherited rights (so no inherited CONNECT); the session becomes `prefix` at login.
+            conn.execute(sql.SQL("ALTER ROLE {} LOGIN NOINHERIT").format(sql.Identifier(role)))
+            conn.execute(
+                # Explicit: on Postgres 16 the inherit option belongs to each membership grant, and
+                # an existing grant keeps its own (ALTER ROLE NOINHERIT does not change it).
+                sql.SQL("GRANT {} TO {} WITH INHERIT FALSE, SET TRUE").format(
+                    sql.Identifier(prefix), sql.Identifier(role)
+                )
+            )
+            conn.execute(
+                sql.SQL("ALTER ROLE {} SET role = {}").format(
+                    sql.Identifier(role), sql.Literal(prefix)
+                )
+            )
             conn.execute(
                 sql.SQL("GRANT CONNECT ON DATABASE {} TO {}").format(
                     sql.Identifier(database), sql.Identifier(role)
                 )
             )
-            _write_password(secrets_dir, file, slug, password)
+    lock_databases(owner)
 
     # The tenant database knows only its own tenant (copied from the directory).
     with _connect(owner) as src, _connect(target) as dst:

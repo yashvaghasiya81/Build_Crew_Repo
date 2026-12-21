@@ -187,6 +187,8 @@ Seeded admins: **alice** (Cubegle) and **erin** (Acme). Everyone else is a membe
 - Admin: add a user, upload a file, change the widget title; all of it lands in that company's database.
 - New company: add its row to `tenants` (see spec 015), then
   `uv run python -m scripts.tenant_db create <slug>` and `move <slug>`, restart `api` and `worker`.
+- Each company login opens only its own database: not the other company's, not `rag_assistant`, `keycloak` or
+  `postgres` ("does not have CONNECT privilege").
 - Logins `rag_app_<slug>` / `rag_ingest_<slug>` have generated passwords in the git-ignored `secrets/` folder
   (`tenant_app.json` for the API, `tenant_ingest.json` for the worker). Keep that folder; back it up with the dumps.
 - Rollback: restore `backups/pre-isolation.dump` into `rag_assistant` (`scripts/restore.ps1 ... -Replace`), restart.

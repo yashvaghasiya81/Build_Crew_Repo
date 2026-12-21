@@ -20,6 +20,7 @@ from rag.shared.db.tenants import (
     as_databases,
     engine_for_user,
     load_passwords,
+    login_name,
     tenant_connector,
 )
 
@@ -83,6 +84,7 @@ __all__ = [
     "as_databases",
     "engine_for_user",
     "load_passwords",
+    "login_name",
     "make_engine",
     "normalize_url",
     "tenant_connector",

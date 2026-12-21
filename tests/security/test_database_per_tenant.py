@@ -7,7 +7,8 @@ each is put in their tenant database and the directory. Then:
 - every query of a user runs on their own tenant database, as that tenant's login, and a user of
   one tenant is never found in the other's (invariant 1: the tenant comes from the directory,
   not from the request; invariant 6: an unknown user finds nothing, the same as no access);
-- a tenant's login cannot connect to the other tenant's database at all (invariant 3, below RLS).
+- a tenant's login cannot connect to any database but its own: not the other tenant's, not the
+  directory, not the server's default database (invariant 3, below RLS).
 """
 
 from __future__ import annotations
@@ -58,6 +59,10 @@ def pair(owner_engine: Engine, tmp_path_factory: pytest.TempPathFactory) -> Iter
                 {"id": tid, "slug": slug},
             )
     try:
+        # The first tenant's login exists from before, the old way (inheriting rag_app's rights,
+        # CONNECT included): `create` must take that away too.
+        with owner_engine.begin() as conn:
+            conn.execute(text(f"CREATE ROLE rag_app_{slugs[0]} LOGIN INHERIT IN ROLE rag_app"))
         for slug in slugs:
             create(owner, slug, secrets_dir=secrets)
         for slug, tid, uid in zip(slugs, tenants, users, strict=True):
@@ -107,6 +112,11 @@ def test_each_user_is_served_from_their_own_database(pair: Pair) -> None:
         with user_session(pair.databases, uid) as session:
             database, login = session.execute(text("SELECT current_database(), session_user")).one()
             assert (database, login) == (database_name(slug), f"rag_app_{slug}")
+            # The SQL route and the admin panel still switch to their roles from this login.
+            for role in ("rag_reader", "rag_admin"):
+                session.execute(text(f"SET LOCAL ROLE {role}"))
+                assert session.execute(text("SELECT current_user")).scalar_one() == role
+            session.execute(text("SET LOCAL ROLE rag_app"))
             # The other tenant's user does not exist here at all.
             assert (
                 session.execute(
@@ -137,11 +147,14 @@ def test_tenant_login_cannot_open_another_tenants_database(pair: Pair) -> None:
                 database=database_name(slug),
             )
             with psycopg.connect(login.render_as_string(hide_password=False)) as conn:
-                assert conn.execute("SELECT 1").fetchone() == (1,)  # its own: allowed
-            with pytest.raises(psycopg.OperationalError, match="CONNECT privilege"):
-                psycopg.connect(
-                    login.set(database=database_name(target)).render_as_string(hide_password=False)
-                ).close()
+                # Its own database: allowed, and the session works as the shared role.
+                assert conn.execute("SELECT current_user").fetchone() == (prefix,)
+            # Another tenant's database, the directory and the server's default database: refused.
+            for other in (database_name(target), url.database, "postgres"):
+                with pytest.raises(psycopg.OperationalError, match="CONNECT privilege"):
+                    psycopg.connect(
+                        login.set(database=other).render_as_string(hide_password=False)
+                    ).close()
 
 
 @pytest.mark.spec("020", "FR-004")

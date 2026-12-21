@@ -34,7 +34,7 @@ def main() -> int:
         return 2
     try:
         if args.command == "create":
-            print(f"ready: {create(owner, args.slug)} (passwords written to secrets/)")
+            print(f"ready: {create(owner, args.slug)} (login passwords in secrets/)")
         elif args.command == "move":
             for table, rows in move(owner, args.slug).items():
                 print(f"  {table:20} {rows:6} rows copied")

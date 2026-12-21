@@ -51,7 +51,7 @@ from rag.ingestion.parse import ParseError, extract_text
 from rag.ingestion.settings import IngestSettings, SourceCredentials, SourcesConfig
 from rag.ingestion.sql_store import SqlIngestionStore
 from rag.ingestion.tables import TableRejected, parse_rows, table_spec
-from rag.shared.db import TenantDatabaseUnavailable, load_passwords
+from rag.shared.db import TenantDatabaseUnavailable, load_passwords, login_name
 from rag.shared.embeddings import Embedder, get_embedder
 from rag.shared.logging import configure_logging, get_logger
 from rag.shared.settings import REPO_ROOT
@@ -467,7 +467,7 @@ def _tenant_engine(
     if not password:
         raise TenantDatabaseUnavailable(slug)
     url = make_url(settings.database_url()).set(
-        username=f"rag_ingest_{slug}", password=password, database=str(database)
+        username=login_name("rag_ingest", slug), password=password, database=str(database)
     )
     return create_engine(url, hide_parameters=True, echo=False, poolclass=NullPool)
 

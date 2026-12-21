@@ -30,7 +30,9 @@ branch_labels: str | None = None
 depends_on: str | None = None
 
 _CURRENT = "(SELECT rag.app_current_tenant())"
-_SESSION = "coalesce((SELECT rag.app_session_tenant()), '00000000-0000-0000-0000-000000000001'::uuid)"
+_SESSION = (
+    "coalesce((SELECT rag.app_session_tenant()), '00000000-0000-0000-0000-000000000001'::uuid)"
+)
 
 # Tables that get RLS here, and the roles that used them before (their view is unchanged).
 SERVICE_ROLES = {

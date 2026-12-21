@@ -141,6 +141,11 @@ def engine_for_user(engine: Engine | TenantDatabases, user_id: uuid.UUID) -> Eng
     return engine.for_user(user_id) if isinstance(engine, TenantDatabases) else engine
 
 
+def login_name(prefix: str, slug: str) -> str:
+    """The tenant's own database login, e.g. `rag_app_cubegle` (dashes become underscores)."""
+    return f"{prefix}_{slug.replace('-', '_')}"
+
+
 def load_passwords(path: Path) -> dict[str, str]:
     """`{"<slug>": "<password>"}` from a git-ignored JSON file; empty when it does not exist."""
     if not path.is_file():
@@ -160,7 +165,7 @@ def tenant_connector(
         if not password:
             raise TenantDatabaseUnavailable(slug)
         url = make_url(base_url).set(
-            username=f"{role_prefix}_{slug}", password=password, database=database
+            username=login_name(role_prefix, slug), password=password, database=database
         )
         return create_engine(url, **engine_args)
 

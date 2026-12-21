@@ -31,7 +31,7 @@ and no company data.
 ### User Story 2 - A company's database login opens only its own database (Priority: P1)
 
 Each company database has its own logins (`rag_app_<slug>`, `rag_ingest_<slug>`). Acme's login cannot even connect to
-Cubegle's database.
+Cubegle's database, nor to the directory or any other database on the server: only its own.
 
 ### User Story 3 - A new company gets its own database with one command (Priority: P2)
 
@@ -55,7 +55,8 @@ generated passwords in git-ignored files.
   history, audit, admin, uploads) on that user's tenant database, found from the directory, never on another tenant's.
   — *Test*: `tests/security/test_database_per_tenant.py::test_each_user_is_served_from_their_own_database`
 - **FR-003**: THE SYSTEM SHALL give each tenant database its own login roles, and IF a tenant's login connects to
-  another tenant's database, THEN Postgres SHALL refuse the connection. — *Test*:
+  any database other than its own (another tenant's, the directory, or any other database on the server), THEN
+  Postgres SHALL refuse the connection. — *Test*:
   `tests/security/test_database_per_tenant.py::test_tenant_login_cannot_open_another_tenants_database`
 - **FR-004**: THE SYSTEM SHALL keep company settings (login, widget key, allowed websites, title, colour, status) in
   the directory database only, and IF an admin changes widget settings, THEN only their own tenant's row SHALL change
