@@ -42,3 +42,4 @@ data/tenants/
 nginx/certs/
 frontend/embed-demo/index.html
 soak-reports/
+soak-run.log

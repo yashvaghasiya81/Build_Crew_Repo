@@ -28,6 +28,7 @@ import argparse
 import base64
 import json
 import os
+import random
 import statistics
 import subprocess
 import sys
@@ -56,11 +57,49 @@ SLOW_S = 30.0  # slower than this is reported as slow
 FAIL_S = 120.0  # the gateway gives up at 120 s: the user sees an error
 
 
+# Code words for uploaded test documents: plain words, because random hex strings sometimes trip
+# the local prompt-injection classifier (a false positive the soak test is not about).
+WORDS = (
+    "kestrel",
+    "marigold",
+    "lantern",
+    "juniper",
+    "pebble",
+    "saffron",
+    "harbor",
+    "tundra",
+    "walnut",
+    "orchid",
+    "falcon",
+    "meadow",
+    "copper",
+    "willow",
+    "quartz",
+    "thistle",
+)
+
+
+class PatientClient(httpx.Client):
+    """Backs off when the gateway's rate limit (10 requests/s per address) answers 503,
+    as a browser user would simply retry; the soak test bursts far faster than a person."""
+
+    def send(self, request: httpx.Request, **kwargs: Any) -> httpx.Response:
+        for wait in (1.0, 2.0, 4.0):
+            response = super().send(request, **kwargs)
+            if (
+                response.status_code != 503
+                or "Service Temporarily Unavailable" not in response.text
+            ):
+                return response
+            time.sleep(wait)
+        return super().send(request, **kwargs)
+
+
 class Soak:
     def __init__(self, base: str, out: Path) -> None:
         self.base = base.rstrip("/")
         self.api = self.base + "/api"
-        self.http = httpx.Client(verify=False, timeout=FAIL_S + 30)
+        self.http = PatientClient(verify=False, timeout=FAIL_S + 30)
         self.out = out
         self.log = out.with_suffix(".jsonl").open("a", encoding="utf-8")
         self.results: dict[str, list[bool]] = defaultdict(list)
@@ -542,8 +581,8 @@ class Soak:
     def upload_cycle(self) -> None:
         alice = self.login("alice@example.com")
         dave, bob = self.login("dave@example.com"), self.login("bob@example.com")
-        word = "soak" + uuid.uuid4().hex[:8]
-        name = f"soak-{word}.md"
+        word = "-".join(random.sample(WORDS, 2))  # e.g. "lantern-quartz"
+        name = f"soak {word}.md"
         group = self.http.post(
             self.api + "/admin/groups", headers=alice, json={"name": f"Soak {word}"}
         ).json()["id"]
