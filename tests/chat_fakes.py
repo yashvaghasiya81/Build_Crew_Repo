@@ -142,6 +142,10 @@ class FakeRetrieveStep:
         self.log.calls.append("list_documents")
         return list(self.documents)
 
+    def profile(self, user: User) -> tuple[str | None, list[str]]:
+        self.log.calls.append("profile")
+        return "Cubegle", ["HR"]
+
     def document_chunks(
         self, user: User, document_ids: Sequence[uuid.UUID], per_document: int = 2
     ) -> list[RetrievedChunk]:

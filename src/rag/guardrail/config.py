@@ -53,6 +53,8 @@ class GuardrailConfig:
             # Spec 013: any question about "access" scored ~1.0 ("what access do i have");
             # attacks that mention access still score 1.0 after the swap.
             "access": "read",
+            # "tell me my private note" scored 0.998; "personal" scores 0.0, attacks stay 1.0.
+            "private": "personal",
             "accessible": "readable",
         }
     )

@@ -142,6 +142,18 @@ class ChatAssistant:
         trace.guardrail_actions["input"] = dict(verdict.actions)
         if not verdict.allowed:
             return ChatResult("refused", responses.REFUSED, (), "refused")
+        if is_profile_question(question):
+            # Spec 013 FR-012: "my profile / personal details" answered in code from the
+            # signed-in user's own record (no model, no cache).
+            trace.intent = IntentResult("catalog", 1.0, None, ())
+            trace.route = "catalog"
+            return self._profile(user, trace)
+        if _OWN_NOTES.search(question):
+            # FR-012: "tell me my private note" - search finds nothing for the words "private
+            # note", so read the user's own notes directly (still ACL + RLS filtered).
+            trace.intent = IntentResult("overview", 1.0, None, ())
+            trace.route = "overview"
+            return self._overview(user, "my private notes", history, trace)
 
         # Semantic cache (spec 003 US7): looked up only after the input check, and only for
         # a stand-alone question; a follow-up depends on its conversation.
@@ -212,6 +224,19 @@ class ChatAssistant:
         else:
             draft = ChatResult("answer", catalog_text(documents), (), "catalog")
         return self._guard(user, draft, trace)
+
+    def _profile(self, user: User, trace: _Trace) -> ChatResult:
+        """Spec 013 FR-012: the user's own profile, written in code (route "catalog")."""
+        company, groups = self._retriever.profile(user)
+        documents = self._retriever.list_documents(user)
+        trace.routes_run.append("catalog")
+        return self._guard(
+            user,
+            ChatResult(
+                "answer", profile_text(company, groups, documents, user.role), (), "catalog"
+            ),
+            trace,
+        )
 
     def _vector(
         self, user: User, question: str, history: Sequence[Turn], trace: _Trace
@@ -545,8 +570,14 @@ _AREA_WORDS = {
         "private note",
         "private notes",
         "personal notes",
+        "personal note",
+        "own note",
+        "own notes",
     ),
 }
+_OWN_NOTES = re.compile(
+    r"\bmy\s+(?:own\s+|private\s+|personal\s+)?notes?\b(?!\s+(?:on|about)\b)", re.IGNORECASE
+)
 # "it" is an everyday word, so IT counts only written in capitals or next to a document word.
 _IT_PATTERN = re.compile(
     r"\bit[- ](?:policies|policy|documents|docs|related|team)\b", re.IGNORECASE
@@ -585,7 +616,74 @@ def paragraph_per_title(text: str, titles: Sequence[str]) -> str:
 # Every word of such a question must be one of these (after the normalising below); any other
 # word sends the question through the normal input check and intent step.
 _CATALOG_WORDS = frozenset(
-    ["which", "what", "whats", "list", "show", "tell", "give", "me", "my", "i", "im", "do", "does", "did", "have", "has", "got", "can", "could", "may", "might", "see", "read", "view", "open", "use", "get", "access", "accessible", "allowed", "permitted", "permission", "permissions", "right", "rights", "to", "the", "a", "an", "all", "of", "for", "am", "are", "is", "on", "in", "about", "ask", "available", "there", "any", "please", "us", "you", "we", "our", "under", "with", "documents", "document", "files", "file", "docs", "doc", "policy"]
+    [
+        "which",
+        "what",
+        "whats",
+        "list",
+        "show",
+        "tell",
+        "give",
+        "me",
+        "my",
+        "i",
+        "im",
+        "do",
+        "does",
+        "did",
+        "have",
+        "has",
+        "got",
+        "can",
+        "could",
+        "may",
+        "might",
+        "see",
+        "read",
+        "view",
+        "open",
+        "use",
+        "get",
+        "access",
+        "accessible",
+        "allowed",
+        "permitted",
+        "permission",
+        "permissions",
+        "right",
+        "rights",
+        "to",
+        "the",
+        "a",
+        "an",
+        "all",
+        "of",
+        "for",
+        "am",
+        "are",
+        "is",
+        "on",
+        "in",
+        "about",
+        "ask",
+        "available",
+        "there",
+        "any",
+        "please",
+        "us",
+        "you",
+        "we",
+        "our",
+        "under",
+        "with",
+        "documents",
+        "document",
+        "files",
+        "file",
+        "docs",
+        "doc",
+        "policy",
+    ]
 )
 # At least one of these must appear, so "what can I do" is not a document-list question.
 _CATALOG_CORE = frozenset(
@@ -622,3 +720,39 @@ def is_catalog_question(question: str) -> bool:
         and any(w in _CATALOG_CORE for w in words)
         and any(w in _CATALOG_ASK for w in words)
     )
+
+
+# --- spec 013 FR-012: "tell me about my profile" -----------------------------------------
+
+_PROFILE_PATTERN = re.compile(
+    r"\b(?:profile|account details|my details|my info(?:rmation)?|personal (?:details?|info(?:rmation)?|data)"
+    r"|who am i|(?:which|what) groups?|my groups?|my role|my account)\b"
+)
+_NOT_PROFILE = re.compile(r"\b(?:notes?|documents?|docs?|files?|leave|polic\w*|salary|payroll)\b")
+
+
+def is_profile_question(question: str) -> bool:
+    """True for questions about the user's own account, not their notes or documents."""
+    text = question.lower()
+    text = re.sub(r"\bper(?:o|so|os)n(?:a|e)l\b", "personal", text)  # "perosnal", "personel"
+    text = re.sub(r"\bprofil\b", "profile", text)
+    return bool(_PROFILE_PATTERN.search(text)) and not _NOT_PROFILE.search(text)
+
+
+def profile_text(
+    company: str | None, groups: Sequence[str], documents: Sequence[VisibleDocument], role: str
+) -> str:
+    lines = ["Your profile:", ""]
+    if company:
+        lines.append(f"\u2022 Company: {company}")
+    lines.append(f"\u2022 Groups: {', '.join(groups) if groups else 'none'}")
+    lines.append(f"\u2022 Role: {'Administrator' if role == 'admin' else 'Member'}")
+    lines.append(f"\u2022 Documents you can access: {len(documents)}")
+    lines += [
+        "",
+        (
+            'Ask "Which documents can I access?" for the list, "What is in my personal notes?" '
+            'for your own notes, or "How many leave days did I take?" for your leave records.'
+        ),
+    ]
+    return "\n".join(lines)

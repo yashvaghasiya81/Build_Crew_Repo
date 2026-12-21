@@ -26,6 +26,10 @@ class ChunkSearch(Protocol):
         """The documents `user` may see, metadata only (spec 013)."""
         ...
 
+    def profile(self, session: Session, user: User) -> tuple[str | None, list[str]]:
+        """The user's company name and group names (spec 013 FR-012)."""
+        ...
+
     def document_chunks(
         self, session: Session, user: User, document_ids: Sequence[uuid.UUID], per_document: int
     ) -> list[RetrievedChunk]:

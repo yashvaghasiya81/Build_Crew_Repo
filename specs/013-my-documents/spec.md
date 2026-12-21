@@ -81,6 +81,11 @@ note, and nothing from IT, Sales, Finance or another user's note.
 - **FR-011**: THE output guardrail SHALL NOT mask place names (Presidio `LOCATION`), which in company
   documents are business facts such as the Tier 1 cities of the travel policy; people's names, email addresses,
   phone numbers, ID, financial and secret values SHALL stay masked. Test: `tests/security/test_guardrail.py`.
+- **FR-012**: WHEN a user asks about their own profile ("my profile", "personal details", "who am I",
+  "which groups am I in"), THE SYSTEM SHALL answer in code with their company, group names, role and number of
+  visible documents, read in their own session; WHEN they ask for "my (private/personal/own) notes", THE SYSTEM
+  SHALL answer from their own notes through the overview route (ACL + RLS). The word "private" SHALL be swapped
+  for a neutral word before the injection classifier scores a question. Test: `tests/unit/assistant/test_catalog_route.py`.
 
 ### Security Invariants Touched *(mandatory for access/, retrieval/, sql/, cache/, guardrail/)*
 

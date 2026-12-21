@@ -139,6 +139,18 @@ class PgChunkSearch:
         rows = session.execute(text(self.documents_sql), self._acl_params(user)).all()
         return [VisibleDocument(row.source, row.source_id, row.title, row.id) for row in rows]
 
+    def profile(self, session: Session, user: User) -> tuple[str | None, list[str]]:
+        """The user's company name and group names (spec 013 FR-012); own tenant only."""
+        row = session.execute(
+            text(
+                "SELECT (SELECT name FROM tenants WHERE id = :tenant) AS company, "
+                "ARRAY(SELECT name FROM groups WHERE id = ANY(CAST(:groups AS uuid[])) "
+                "AND tenant_id = :tenant ORDER BY name) AS groups"
+            ),
+            {"tenant": str(user.tenant_id), "groups": [str(g) for g in user.groups]},
+        ).one()
+        return row.company, list(row.groups or [])
+
     @property
     def document_chunks_sql(self) -> str:
         return _DOCUMENT_CHUNKS.format(acl=self.acl_filter)
