@@ -40,6 +40,7 @@ the config smoke; everything else is a manual live check from plan.md "How to ve
 - [X] T010 [P] Update `COMMANDS.md`, `docs/MANUAL_TESTING.md`, `SETUP.md` with the gateway URL `http://192.168.1.10` and the `.env` changes
 - [X] T011 [P] Add the `009-api-gateway` row to the roadmap in `docs/product-brief.md`
 - [X] T013 Add the GoAccess traffic dashboard (FR-012): second access log in `nginx/nginx.conf`, `goaccess` service and volumes in `docker-compose.yml`, host-only ports 7880/7890
+- [X] T014 Second gateway entrance on :5174 for CubexHR with same-origin `/api` (FR-013); widget publishes no port
 - [X] T012 Run `uv run ruff check . && uv run mypy src && uv run pytest` and `uv run pytest tests/security`; set spec Status to Implemented
 
 ## Dependencies
