@@ -10,7 +10,7 @@ from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 from evals.config import DATASET_PATH
 
-Route = Literal["vector", "sql", "both", "unclear", "refused"]
+Route = Literal["vector", "sql", "both", "unclear", "refused", "catalog", "overview"]
 USERS = ("alice", "bob", "carol", "dave")
 
 

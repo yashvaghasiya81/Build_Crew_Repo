@@ -179,7 +179,7 @@ def test_link_then_ask_returns_cited_answer() -> None:
     handle_update(_text(CHAT_ALICE, "What is our leave policy?"), deps)
     reply = telegram.last()
     assert "20 days of annual leave" in reply
-    assert "- Leave policy" in reply  # the citation, as plain text
+    assert reply.endswith("Sources: Leave Policy")  # the citation, as plain text (spec 013 FR-009)
 
 
 @pytest.mark.spec("006", "FR-001")
@@ -228,10 +228,7 @@ def test_bot_logs_hold_ids_and_outcomes_only() -> None:
     with capture_logs() as logs:
         handle_update(_text(CHAT_ALICE, f"/link {code}"), deps)
         handle_update(_text(CHAT_ALICE, "Zebra quota for Ocelot?"), deps)
-    assert (
-        telegram.last()
-        == "Zircon quota note for the zebra team.\n\n- Quota note: Zircon quota note for the zebra team."
-    )
+    assert telegram.last() == "Zircon quota note for the zebra team.\n\nSources: Quota Note"
     dump = repr(logs)
     for secret_text in ("Zebra", "Ocelot", "Zircon", code):
         assert secret_text not in dump

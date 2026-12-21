@@ -459,6 +459,7 @@ class ChatApp:
     provider: Any
     assistant: Any
     steps: dict[str, Any]
+    history: Any = None  # spec 014: the saved chat history, in Postgres as rag_app
 
     def token(self, user_id: uuid.UUID) -> str:
         return str(self.provider.issue(user_id).access_token)
@@ -483,6 +484,7 @@ def chat_app(owner_engine: Engine, chat_corpus: ChatCorpus, as_role: Any) -> Cha
     )
     from rag.api.main import create_app
     from rag.assistant import ChatAssistant
+    from rag.history import ChatHistory, SqlHistoryStore
     from rag.retrieval import PgChunkSearch, RetrievalConfig, Retriever
     from tests.chat_fakes import BagOfWordsEmbedder, fake_steps
 
@@ -499,5 +501,6 @@ def chat_app(owner_engine: Engine, chat_corpus: ChatCorpus, as_role: Any) -> Cha
         CHAT_JWT_SECRET, ttl_minutes=15, revocations=InMemoryRevocationStore()
     )
     access = AccessService(provider, SqlUserGroupStore(owner_engine))
-    client = TestClient(create_app(access, assistant=assistant))
-    return ChatApp(client, provider, assistant, steps)
+    history = ChatHistory(SqlHistoryStore(sessions))
+    client = TestClient(create_app(access, assistant=assistant, history=history))
+    return ChatApp(client, provider, assistant, steps, history)

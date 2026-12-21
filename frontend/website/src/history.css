@@ -1,0 +1,145 @@
+/* "Recent chats" list (spec 014). This file is IDENTICAL in frontend/website/src and
+   frontend/widget/src: edit both together. Colors and sizes come from tokens.css. */
+
+.ch {
+  display: flex; flex-direction: column; gap: var(--s-3);
+  min-height: 0; height: 100%;
+  padding: var(--s-4) var(--s-3) var(--s-3);
+  background: var(--c-surface); color: var(--c-ink);
+}
+.ch h2, .ch h3, .ch p { margin: 0; }
+
+.ch-visually-hidden {
+  position: absolute; width: 1px; height: 1px; overflow: hidden;
+  clip: rect(0 0 0 0); white-space: nowrap;
+}
+
+.ch-head { display: flex; align-items: center; gap: var(--s-2); padding: 0 var(--s-1); }
+.ch-head h2 { font-size: var(--t-lg); font-weight: var(--w-bold); line-height: var(--lh-tight); letter-spacing: -0.01em; }
+.ch-count {
+  min-width: 28px; padding: 1px 8px; text-align: center;
+  border-radius: var(--r-pill); background: var(--c-tint); color: var(--c-primary);
+  font-size: var(--t-xs); font-weight: var(--w-bold);
+}
+.ch-head .ch-icon-btn { margin-left: auto; }
+
+.ch-icon-btn {
+  display: grid; place-items: center; width: 36px; height: 36px; flex: none;
+  border: 1px solid var(--c-line); border-radius: var(--r-sm);
+  background: var(--c-surface); color: var(--c-muted);
+}
+.ch-icon-btn:hover { color: var(--c-ink); background: var(--c-tint); }
+
+.ch-new {
+  display: flex; align-items: center; justify-content: center; gap: var(--s-2);
+  min-height: 44px; border: 0; border-radius: var(--r-md);
+  background: var(--c-primary); color: var(--c-on-primary);
+  font-size: var(--t-sm); font-weight: var(--w-medium);
+  transition: filter 0.15s var(--ease-out);
+}
+.ch-new:hover { filter: brightness(1.08); }
+
+.ch-search {
+  display: flex; align-items: center; gap: var(--s-2);
+  min-height: 42px; padding: 0 var(--s-3);
+  border: 1px solid var(--c-line); border-radius: var(--r-md);
+  background: var(--c-page); color: var(--c-muted);
+}
+.ch-search:focus-within { border-color: var(--c-primary); }
+.ch-search input {
+  flex: 1; min-width: 0; border: 0; outline: 0; background: transparent;
+  color: var(--c-ink); font-size: var(--t-sm);
+}
+.ch-search input:focus-visible { box-shadow: none; }
+
+.ch-alert {
+  padding: var(--s-2) var(--s-3); border-radius: var(--r-sm);
+  background: var(--c-bad-tint); color: var(--c-bad); font-size: var(--t-xs);
+}
+
+.ch-scroll {
+  flex: 1; min-height: 0; overflow-y: auto;
+  display: flex; flex-direction: column; gap: var(--s-3);
+  margin: 0 calc(-1 * var(--s-1)); padding: 0 var(--s-1) var(--s-2);
+}
+.ch-empty { padding: var(--s-5) var(--s-2); text-align: center; color: var(--c-muted); font-size: var(--t-sm); }
+.ch-empty p { margin-bottom: var(--s-1); }
+
+.ch-group h3 {
+  margin: 0 0 var(--s-1); padding: 0 var(--s-2);
+  font-size: var(--t-xs); font-weight: var(--w-medium); color: var(--c-muted);
+}
+.ch-group ul { list-style: none; margin: 0; padding: 0; display: grid; gap: var(--s-1); }
+
+.ch-item {
+  position: relative; display: flex; align-items: center;
+  border: 1px solid transparent; border-radius: var(--r-md);
+  transition: background-color 0.15s var(--ease-out);
+}
+.ch-item:hover { background: var(--c-page); }
+.ch-active, .ch-active:hover { background: var(--c-tint); border-color: var(--c-tint); }
+
+.ch-open {
+  flex: 1; min-width: 0; display: grid; gap: 2px; text-align: left;
+  padding: var(--s-2) var(--s-2) var(--s-2) var(--s-3);
+  border: 0; border-radius: var(--r-md); background: none; color: var(--c-ink);
+}
+.ch-title {
+  display: block;
+  font-size: var(--t-sm); font-weight: var(--w-medium); line-height: 1.35;
+  overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+}
+.ch-star { display: inline-grid; vertical-align: -2px; margin-right: 6px; color: var(--c-primary); }
+.ch-time { font-size: var(--t-xs); color: var(--c-muted); }
+
+.ch-menu-wrap { position: relative; flex: none; padding-right: var(--s-1); }
+.ch-more {
+  display: grid; place-items: center; width: 32px; height: 32px;
+  border: 0; border-radius: var(--r-sm); background: none; color: var(--c-muted);
+}
+.ch-more:hover, .ch-more[aria-expanded="true"] { color: var(--c-ink); background: var(--c-surface); }
+
+.ch-menu {
+  position: absolute; right: var(--s-1); top: calc(100% + 4px); z-index: 5;
+  min-width: 150px; padding: var(--s-1);
+  display: grid; gap: 2px;
+  border: 1px solid var(--c-line); border-radius: var(--r-md);
+  background: var(--c-surface); box-shadow: var(--shadow-float);
+}
+.ch-menu button {
+  display: flex; align-items: center; gap: var(--s-2);
+  min-height: 36px; padding: 0 var(--s-3); text-align: left;
+  border: 0; border-radius: var(--r-sm); background: none; color: var(--c-ink);
+  font-size: var(--t-sm);
+}
+.ch-menu button:hover, .ch-menu button:focus-visible { background: var(--c-tint); box-shadow: none; }
+.ch-menu .ch-danger-text { color: var(--c-bad); }
+.ch-menu .ch-danger-text:hover, .ch-menu .ch-danger-text:focus-visible { background: var(--c-bad-tint); }
+
+.ch-editing form { flex: 1; padding: var(--s-1); }
+.ch-editing input {
+  width: 100%; min-height: 40px; padding: 0 var(--s-3);
+  border: 1px solid var(--c-primary); border-radius: var(--r-sm);
+  background: var(--c-surface); color: var(--c-ink); font-size: var(--t-sm);
+}
+
+.ch-confirm {
+  flex-direction: column; align-items: stretch; gap: var(--s-2);
+  padding: var(--s-3); background: var(--c-bad-tint); border-color: var(--c-bad-tint);
+}
+.ch-confirm:hover { background: var(--c-bad-tint); }
+.ch-confirm p { font-size: var(--t-sm); color: var(--c-bad); font-weight: var(--w-medium); }
+.ch-confirm div { display: flex; align-items: center; gap: var(--s-3); }
+.ch-danger {
+  min-height: 34px; padding: 0 var(--s-3); border: 0; border-radius: var(--r-sm);
+  background: var(--c-bad); color: var(--c-surface); font-size: var(--t-sm); font-weight: var(--w-medium);
+}
+.ch-link {
+  min-height: 34px; padding: 0 var(--s-1); border: 0; background: none;
+  color: var(--c-primary); font-size: var(--t-sm); font-weight: var(--w-medium);
+}
+.ch-link:hover { text-decoration: underline; text-underline-offset: 3px; }
+
+@media (prefers-reduced-motion: reduce) {
+  .ch-item, .ch-new { transition: none; }
+}

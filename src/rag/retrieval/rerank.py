@@ -34,9 +34,7 @@ class CrossEncoderReranker:
             # Imported here so the reranker loads torch only when it is enabled.
             from sentence_transformers import CrossEncoder
 
-            self._model = CrossEncoder(
-                self._model_name, device="cpu", max_length=self._max_length
-            )
+            self._model = CrossEncoder(self._model_name, device="cpu", max_length=self._max_length)
         return self._model
 
     def warm(self) -> None:

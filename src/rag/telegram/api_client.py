@@ -10,23 +10,27 @@ from typing import Any
 
 import httpx
 
+from rag.shared import readable_title
 from rag.telegram.base import AskResult, Grant
 
 _TIMEOUT_SECONDS = 120.0  # covers intent (20 s) + fallback + answer (40 s) in the API config
 
 
 def format_answer(body: dict[str, Any]) -> str:
-    """The answer, then one plain line per citation. Table citations carry no excerpt."""
+    """The answer, then one plain "Sources:" line with each cited document's readable name
+    (spec 013 FR-009). The answer already carries the content, so excerpts are not repeated;
+    file names (which Telegram turns into links) are never shown."""
     answer = str(body.get("answer", ""))
-    lines = [answer]
-    citations = body.get("citations") or []
-    if citations:
-        lines.append("")
-        for c in citations:
-            title = str(c.get("document_title", ""))
-            excerpt = str(c.get("excerpt", "") or "")
-            lines.append(f"- {title}: {excerpt}" if excerpt else f"- {title}")
-    return "\n".join(lines)
+    names: list[str] = []
+    for c in body.get("citations") or []:
+        title = str(c.get("document_title", ""))
+        # A table citation is already a description, not a file name.
+        name = title if c.get("kind") == "table" else readable_title(title)
+        if name and name not in names:
+            names.append(name)
+    if not names:
+        return answer
+    return f"{answer}\n\nSources: {', '.join(names)}"
 
 
 class HttpApiClient:

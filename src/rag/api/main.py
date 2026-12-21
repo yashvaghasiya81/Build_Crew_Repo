@@ -1,4 +1,5 @@
-"""FastAPI app: health check, login/logout, `POST /chat`, and the `current_user` dependency.
+"""FastAPI app: health check, login/logout, `POST /chat`, saved chat history
+(`/conversations`, spec 014), and the `current_user` dependency.
 
 `create_app(access_service, assistant)` is used by tests with in-memory stores and fake
 pipeline steps. With no argument (the Docker/uvicorn path) the real Postgres + Redis
@@ -9,6 +10,7 @@ import hmac
 import uuid
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
+from datetime import datetime
 from pathlib import Path
 from typing import Annotated, Literal
 
@@ -19,7 +21,7 @@ from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
-from pydantic import BaseModel, StrictStr
+from pydantic import BaseModel, StrictBool, StrictStr
 
 from rag.access import (
     LINK_CODE_TTL_SECONDS,
@@ -35,8 +37,13 @@ from rag.access import (
 from rag.assistant import (
     ChatAssistant,
     ChatFailed,
+    ChatHistory,
     ChatResult,
+    ConversationSummary,
+    SavedTurn,
     build_chat_assistant,
+    build_chat_history,
+    clean_title,
     responses,
 )
 from rag.shared import (
@@ -118,6 +125,45 @@ class ChatRequest(BaseModel):
 
     question: StrictStr
     session_id: uuid.UUID | None = None
+    # The website and the widget send `true` so the turn is saved to the user's chat history;
+    # the Telegram bot never sends it, so Telegram chats are not saved (spec 014 FR-003).
+    save_history: StrictBool = False
+
+
+class ConversationOut(BaseModel):
+    id: uuid.UUID
+    title: str
+    pinned: bool
+    created_at: datetime
+    updated_at: datetime
+
+    @classmethod
+    def of(cls, s: ConversationSummary) -> "ConversationOut":
+        return cls(
+            id=s.id,
+            title=s.title,
+            pinned=s.pinned,
+            created_at=s.created_at,
+            updated_at=s.updated_at,
+        )
+
+
+class TurnOut(BaseModel):
+    question: str
+    answer: str
+    kind: str
+    note: str | None
+    citations: list["CitationOut"]
+    created_at: datetime | None
+
+
+class ConversationDetailOut(ConversationOut):
+    turns: list[TurnOut]
+
+
+class ConversationUpdate(BaseModel):
+    title: StrictStr | None = None
+    pinned: StrictBool | None = None
 
 
 _TOO_MANY_REQUESTS = HTTPException(
@@ -148,7 +194,7 @@ class ChatResponse(BaseModel):
     kind: Literal["answer", "follow_up", "no_answer", "refused", "withheld"]
     answer: str
     citations: list[CitationOut]
-    route: Literal["vector", "sql", "both", "unclear", "refused"]
+    route: Literal["vector", "sql", "both", "unclear", "refused", "catalog", "overview"]
     follow_up: bool
     note: str | None
 
@@ -176,6 +222,24 @@ _GENERIC_ERROR = HTTPException(
 )
 
 
+# A conversation that does not exist and one that belongs to someone else give the same 404
+# (spec 014 FR-006, invariant 6).
+_NOT_FOUND = HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Conversation not found")
+_HISTORY_OFF = HTTPException(
+    status_code=status.HTTP_503_SERVICE_UNAVAILABLE, detail=responses.GENERIC_ERROR
+)
+
+
+def _saved_turn(question: str, result: ChatResult) -> SavedTurn:
+    return SavedTurn(
+        question=question,
+        answer=result.answer,
+        kind=result.kind,
+        note=result.note,
+        citations=result.citations,
+    )
+
+
 def load_max_question_chars(rag_config: Path) -> int:
     with rag_config.open(encoding="utf-8") as f:
         config = yaml.safe_load(f) or {}
@@ -200,10 +264,10 @@ def _build_access_service() -> AccessService:
     )
 
 
-def _build_assistant() -> ChatAssistant:
+def _build_assistant(history: ChatHistory | None) -> ChatAssistant:
     """The production chat pipeline. Raises (so the API refuses to start) if a task in
     `configs/models.yaml` has no model id (spec 003 FR-041, spec 004 FR-081)."""
-    return build_chat_assistant(get_settings())
+    return build_chat_assistant(get_settings(), history)
 
 
 def get_access_service(request: Request) -> AccessService:
@@ -243,6 +307,7 @@ def create_app(
     bot_secret: str | None = None,
     bot_username: str | None = None,
     rate_limiter: RateLimiter | None = None,
+    history: ChatHistory | None = None,
 ) -> FastAPI:
     app_tracing.setup()  # off unless APP_TRACING=1; never stops the app
 
@@ -251,7 +316,8 @@ def create_app(
         if access_service is None:
             configure_logging()
             app.state.access_service = _build_access_service()
-            app.state.assistant = _build_assistant()
+            app.state.history = build_chat_history(get_settings().database_url)
+            app.state.assistant = _build_assistant(app.state.history)
             app.state.rate_limiter = _build_rate_limiter()
             secret = get_settings().telegram_bot_secret
             app.state.bot_secret = secret.get_secret_value() if secret else None
@@ -265,7 +331,7 @@ def create_app(
     app.add_middleware(
         CORSMiddleware,
         allow_origins=parse_origins(widget_origin or _widget_origin()),
-        allow_methods=["GET", "POST"],
+        allow_methods=["GET", "POST", "PATCH", "DELETE"],
         allow_headers=["Authorization", "Content-Type"],
         allow_credentials=False,
     )
@@ -273,6 +339,7 @@ def create_app(
         app.state.access_service = access_service
         app.state.assistant = assistant
         app.state.rate_limiter = rate_limiter
+        app.state.history = history
     app.state.bot_secret = bot_secret
     app.state.bot_username = bot_username
     limit = max_question_chars or load_max_question_chars(get_settings_rag_config())
@@ -402,9 +469,91 @@ def create_app(
             finally:
                 if limiter is not None:
                     limiter.add_tokens(user.id, meter.total)
+        if body.save_history and body.session_id is not None:
+            _save(request, user, body.session_id, body.question, result)
         return ChatResponse.of(result)
 
+    # --- Saved chat history (spec 014). The owner is always the token's user (FR-005). ---
+
+    @app.get("/conversations")
+    def list_conversations(
+        user: CurrentUser, request: Request, q: str | None = None
+    ) -> list[ConversationOut]:
+        return [ConversationOut.of(s) for s in _history(request).search(user.id, q)]
+
+    @app.get("/conversations/{conversation_id}")
+    def get_conversation(
+        conversation_id: uuid.UUID, user: CurrentUser, request: Request
+    ) -> ConversationDetailOut:
+        detail = _history(request).get(user.id, conversation_id)
+        if detail is None:
+            raise _NOT_FOUND
+        s = detail.summary
+        return ConversationDetailOut(
+            **ConversationOut.of(s).model_dump(),
+            turns=[
+                TurnOut(
+                    question=t.question,
+                    answer=t.answer,
+                    kind=t.kind,
+                    note=t.note,
+                    citations=[
+                        CitationOut(kind=c.kind, document_title=c.document_title, excerpt=c.excerpt)
+                        for c in t.citations
+                    ],
+                    created_at=t.created_at,
+                )
+                for t in detail.turns
+            ],
+        )
+
+    @app.patch("/conversations/{conversation_id}")
+    def update_conversation(
+        conversation_id: uuid.UUID, body: ConversationUpdate, user: CurrentUser, request: Request
+    ) -> ConversationOut:
+        title = None
+        if body.title is not None:
+            title = clean_title(body.title)
+            if title is None:
+                raise HTTPException(
+                    status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+                    detail="A title must be 1 to 80 characters.",
+                )
+        updated = _history(request).update(user.id, conversation_id, title, body.pinned)
+        if updated is None:
+            raise _NOT_FOUND
+        return ConversationOut.of(updated)
+
+    @app.delete("/conversations/{conversation_id}", status_code=status.HTTP_204_NO_CONTENT)
+    def delete_conversation(
+        conversation_id: uuid.UUID, user: CurrentUser, request: Request
+    ) -> Response:
+        if not _history(request).delete(user.id, conversation_id):
+            raise _NOT_FOUND
+        return Response(status_code=status.HTTP_204_NO_CONTENT)
+
     return app
+
+
+def _history(request: Request) -> ChatHistory:
+    history: ChatHistory | None = getattr(request.app.state, "history", None)
+    if history is None:
+        raise _HISTORY_OFF
+    return history
+
+
+def _save(
+    request: Request, user: User, session_id: uuid.UUID, question: str, result: ChatResult
+) -> None:
+    """Save one turn to the user's history. A failure is logged, never shown: the answer still
+    goes back (spec 014 FR-002)."""
+    history: ChatHistory | None = getattr(request.app.state, "history", None)
+    if history is None:
+        return
+    try:
+        history.save_turn(user.id, session_id, _saved_turn(question, result))
+    except Exception:  # noqa: BLE001 - a save failure never fails the answer
+        _log.warning("history_save_failed", user_id=str(user.id))
 
 
 DEFAULT_WIDGET_ORIGINS = "http://localhost:5173,http://localhost:5174"

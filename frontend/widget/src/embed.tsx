@@ -25,6 +25,7 @@ import { type HostSession, hostSession } from "./hostSession";
 import { PRODUCT_NAME } from "./brand";
 import tokens from "./tokens.css?inline";
 import css from "./styles.css?inline";
+import historyCss from "./history.css?inline";
 
 // currentScript is only set while a classic script first runs; a module script (vite dev) has
 // none, so fall back to the marker attribute.
@@ -55,7 +56,7 @@ function mount() {
 
   const shadow = host.attachShadow({ mode: "open" });
   const style = document.createElement("style");
-  style.textContent = tokens + css;
+  style.textContent = tokens + css + historyCss;
   shadow.appendChild(style);
   const root = document.createElement("div");
   root.className = "bc-root";

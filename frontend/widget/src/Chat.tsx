@@ -1,13 +1,15 @@
-// The conversation inside the widget panel (spec 010, wording and look from spec 011).
+// The conversation inside the widget panel (spec 010, wording and look from spec 011; saved and
+// reopened from the chat history by spec 014).
 // Every answer, follow-up and excerpt is rendered as a React text node, never as HTML or
 // markdown, so markup in a document shows as text and never runs (005 FR-016).
 
 import { FormEvent, KeyboardEvent, useEffect, useRef, useState } from "react";
 import { ChatResponse, Citation, Unauthorized, chat } from "./api";
 import { EXAMPLE_QUESTIONS, TEXT, greeting, sourceLabel } from "./brand";
+import { SavedTurn, turnResponse } from "./history";
 import { CopyIcon, SendIcon } from "./icons";
 
-type Message =
+export type Message =
   | { id: number; role: "user"; text: string }
   | { id: number; role: "assistant"; response: ChatResponse }
   | { id: number; role: "error"; text: string; question: string };
@@ -17,22 +19,29 @@ type NewMessage =
   | { role: "assistant"; response: ChatResponse }
   | { role: "error"; text: string; question: string };
 
-function newSessionId(): string {
-  // crypto.randomUUID only exists on https:// or localhost; opened by LAN IP it is missing.
-  if (typeof crypto.randomUUID === "function") return crypto.randomUUID();
-  const b = crypto.getRandomValues(new Uint8Array(16));
-  b[6] = (b[6] & 0x0f) | 0x40; // version 4
-  b[8] = (b[8] & 0x3f) | 0x80; // variant
-  const h = Array.from(b, (x) => x.toString(16).padStart(2, "0")).join("");
-  return `${h.slice(0, 8)}-${h.slice(8, 12)}-${h.slice(12, 16)}-${h.slice(16, 20)}-${h.slice(20)}`;
+/** A saved chat's turns as messages: each question, then the answer that was shown (spec 014). */
+export function toMessages(turns: SavedTurn[]): Message[] {
+  return turns.flatMap((t, i): Message[] => [
+    { id: 2 * i + 1, role: "user", text: t.question },
+    { id: 2 * i + 2, role: "assistant", response: turnResponse(t) },
+  ]);
 }
 
-export function ChatView(props: { token: string; email: string; onUnauthorized: () => void }) {
-  const [messages, setMessages] = useState<Message[]>([]);
+export function ChatView(props: {
+  token: string;
+  email: string;
+  /** The chat's id: the API session id and the saved-history id (spec 014). */
+  sessionId: string;
+  /** Messages of a reopened saved chat; empty for a new one. */
+  initial: Message[];
+  onUnauthorized: () => void;
+  /** An answer came back, so the chat was saved: refresh the history list. */
+  onSaved: () => void;
+}) {
+  const [messages, setMessages] = useState<Message[]>(props.initial);
   const [question, setQuestion] = useState("");
   const [busy, setBusy] = useState(false);
-  const sessionId = useRef(newSessionId());
-  const nextId = useRef(1);
+  const nextId = useRef(props.initial.length + 1);
   const bottom = useRef<HTMLDivElement>(null);
   const input = useRef<HTMLTextAreaElement>(null);
 
@@ -62,7 +71,8 @@ export function ChatView(props: { token: string; email: string; onUnauthorized: 
     add({ role: "user", text });
     setBusy(true);
     try {
-      add({ role: "assistant", response: await chat(props.token, text, sessionId.current) });
+      add({ role: "assistant", response: await chat(props.token, text, props.sessionId) });
+      props.onSaved();
     } catch (err) {
       if (err instanceof Unauthorized) {
         props.onUnauthorized(); // drops the token and, with it, this conversation

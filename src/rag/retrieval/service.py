@@ -6,7 +6,7 @@ applies; the search adds the app-level ACL filter on top (security invariant 3).
 """
 
 import uuid
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
 from contextlib import AbstractContextManager
 
 from sqlalchemy.orm import Session
@@ -15,7 +15,7 @@ from rag.access import User
 from rag.retrieval.base import ChunkSearch, Reranker
 from rag.retrieval.config import RetrievalConfig
 from rag.retrieval.fusion import reciprocal_rank_fusion
-from rag.shared import Embedder, RetrievedChunk
+from rag.shared import Embedder, RetrievedChunk, VisibleDocument
 
 SessionFactory = Callable[[uuid.UUID], AbstractContextManager[Session]]
 
@@ -50,6 +50,20 @@ class Retriever:
         if self._reranker is None:
             return fused
         return self._rerank(question, fused)
+
+    def list_documents(self, user: User) -> list[VisibleDocument]:
+        """Every document `user` may see (spec 013 FR-002): app filter + RLS, one session."""
+        with self._sessions(user.id) as session:
+            return self._search.documents(session, user)
+
+    def document_chunks(
+        self, user: User, document_ids: Sequence[uuid.UUID], per_document: int = 2
+    ) -> list[RetrievedChunk]:
+        """The opening chunks of the given documents, only those `user` may see (spec 013)."""
+        if not document_ids:
+            return []
+        with self._sessions(user.id) as session:
+            return self._search.document_chunks(session, user, document_ids, per_document)
 
     def _rerank(self, question: str, fused: list[RetrievedChunk]) -> list[RetrievedChunk]:
         assert self._reranker is not None

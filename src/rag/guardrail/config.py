@@ -20,7 +20,9 @@ DEFAULT_RULES: tuple[str, ...] = (
 )
 
 DEFAULT_CATEGORIES: dict[str, tuple[str, ...]] = {
-    "PII": ("PERSON", "EMAIL_ADDRESS", "PHONE_NUMBER", "LOCATION", "US_SSN", "IN_PAN"),
+    # No LOCATION (spec 013 FR-011): in company documents it only hid city names such as
+    # "London" in the travel policy; people's names, emails and phone numbers stay masked.
+    "PII": ("PERSON", "EMAIL_ADDRESS", "PHONE_NUMBER", "US_SSN", "IN_PAN"),
     "FINANCIAL": ("CREDIT_CARD", "IBAN_CODE", "US_BANK_NUMBER"),
     "SECRETS": ("API_KEY", "PRIVATE_KEY", "ACCESS_TOKEN", "PASSWORD"),
 }
@@ -33,10 +35,26 @@ class GuardrailConfig:
     classifier_enabled: bool = True
     classifier_model: str = "protectai/deberta-v3-base-prompt-injection-v2"
     classifier_threshold: float = 0.9
-    # Words the classifier over-flags (found by the spec 005 eval: "password policy" scored 1.0).
-    # Swapped for a neutral word only when the classifier alone flags a question.
+    # Words the classifier over-flags (found by the spec 005 eval: "password policy" scored 1.0;
+    # spec 013: "Which policies do I have access to?" scored 1.0, with "documents" 0.0).
+    # Swapped for a neutral word only when the classifier alone flags a question; the rules
+    # still check the question as written.
     neutral_terms: dict[str, str] = field(
-        default_factory=lambda: {"password": "leave", "passwords": "leave", "passcode": "leave"}
+        default_factory=lambda: {
+            "password": "leave",
+            "passwords": "leave",
+            "passcode": "leave",
+            "policy": "document",
+            "policies": "documents",
+            # Misspellings seen in use ("which policie's access i have").
+            "policie": "document",
+            "policys": "documents",
+            "polices": "documents",
+            # Spec 013: any question about "access" scored ~1.0 ("what access do i have");
+            # attacks that mention access still score 1.0 after the swap.
+            "access": "read",
+            "accessible": "readable",
+        }
     )
     categories: dict[str, tuple[str, ...]] = field(default_factory=lambda: dict(DEFAULT_CATEGORIES))
     mask: tuple[str, ...] = ("PII", "FINANCIAL", "SECRETS")

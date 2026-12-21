@@ -1,9 +1,11 @@
-// Cubegle Assistant chat page (spec 011 US2, FR-012 – FR-019). All text is rendered as React text
-// nodes (spec 010 FR-016).
+// Cubegle Assistant chat page (spec 011 US2, FR-012 – FR-019), with the "Recent chats" sidebar
+// (spec 014). All text is rendered as React text nodes (spec 010 FR-016).
 
 import { FormEvent, KeyboardEvent, useEffect, useRef, useState } from "react";
 import { ChatResponse, Citation, TelegramLink, Unauthorized, chat, connectTelegram } from "./api";
 import { EXAMPLE_QUESTIONS, PRODUCT_NAME, TEXT, greeting, sourceLabel } from "./brand";
+import { ChatHistory, HistoryIcon } from "./ChatHistory";
+import { SavedTurn, getConversation, newChatId, turnResponse } from "./history";
 import { CopyIcon, LogoMark, LogoutIcon, PlusIcon, SendIcon, TelegramIcon } from "./icons";
 
 type Message =
@@ -15,14 +17,26 @@ type NewMessage =
   | { role: "assistant"; response: ChatResponse }
   | { role: "error"; text: string; question: string };
 
-function newSessionId(): string {
-  // crypto.randomUUID only exists on https:// or localhost; opened by LAN IP it is missing.
-  if (typeof crypto.randomUUID === "function") return crypto.randomUUID();
-  const b = crypto.getRandomValues(new Uint8Array(16));
-  b[6] = (b[6] & 0x0f) | 0x40; // version 4
-  b[8] = (b[8] & 0x3f) | 0x80; // variant
-  const h = Array.from(b, (x) => x.toString(16).padStart(2, "0")).join("");
-  return `${h.slice(0, 8)}-${h.slice(8, 12)}-${h.slice(12, 16)}-${h.slice(16, 20)}-${h.slice(20)}`;
+/** A saved chat's turns as messages: each question, then the answer that was shown. */
+function toMessages(turns: SavedTurn[]): Message[] {
+  return turns.flatMap((t, i): Message[] => [
+    { id: 2 * i + 1, role: "user", text: t.question },
+    { id: 2 * i + 2, role: "assistant", response: turnResponse(t) },
+  ]);
+}
+
+const WIDE = "(min-width: 900px)";
+
+/** True while the media query matches; follows window resizes. */
+function useMedia(query: string): boolean {
+  const [matches, setMatches] = useState(() => window.matchMedia(query).matches);
+  useEffect(() => {
+    const list = window.matchMedia(query);
+    const update = () => setMatches(list.matches);
+    list.addEventListener("change", update);
+    return () => list.removeEventListener("change", update);
+  }, [query]);
+  return matches;
 }
 
 export function ChatPage(props: {
@@ -31,8 +45,46 @@ export function ChatPage(props: {
   onLogout: () => void;
   onUnauthorized: () => void;
 }) {
-  const [chatNumber, setChatNumber] = useState(0); // bumped by "New chat"
+  const [current, setCurrent] = useState<{ id: string; messages: Message[] }>(() => ({
+    id: newChatId(),
+    messages: [],
+  }));
+  const [refreshKey, setRefreshKey] = useState(0); // bumped when an answer is saved
+  const wide = useMedia(WIDE);
+  const [sidebar, setSidebar] = useState(wide); // open by default on wide screens only
+  const [openError, setOpenError] = useState<string | null>(null);
   const [telegram, setTelegram] = useState<{ link: string | null; error?: string } | null>(null);
+
+  // On a narrow screen the sidebar is a drawer over the chat: close it after a choice.
+  const afterChoice = () => {
+    if (!wide) setSidebar(false);
+  };
+
+  const startNew = () => {
+    setOpenError(null);
+    setCurrent({ id: newChatId(), messages: [] });
+    afterChoice();
+  };
+
+  const openChat = async (id: string) => {
+    setOpenError(null);
+    if (id === current.id) {
+      afterChoice();
+      return;
+    }
+    try {
+      const detail = await getConversation(props.token, id);
+      if (!detail) {
+        setRefreshKey((n) => n + 1); // gone (deleted elsewhere): refresh the list
+        return;
+      }
+      setCurrent({ id, messages: toMessages(detail.turns) });
+      afterChoice();
+    } catch (err) {
+      if (err instanceof Unauthorized) props.onUnauthorized();
+      else setOpenError("That chat couldn't be opened. Try again in a moment.");
+    }
+  };
   const initial = props.email.trim().charAt(0).toUpperCase() || "?";
 
   // One-time link to the Telegram bot (spec 006 Telegram FR-018).
@@ -60,10 +112,16 @@ export function ChatPage(props: {
           <span className="brand-name">{PRODUCT_NAME}</span>
         </div>
         <div className="topbar-actions">
-          <button type="button" className="ghost-button" aria-label={TEXT.newChat}
-                  onClick={() => setChatNumber((n) => n + 1)}>
-            <PlusIcon /> <span>{TEXT.newChat}</span>
+          <button type="button" className="ghost-button" aria-label="Recent chats"
+                  aria-expanded={sidebar} aria-controls="chat-sidebar"
+                  onClick={() => setSidebar((o) => !o)}>
+            <HistoryIcon /> <span>Chats</span>
           </button>
+          {!sidebar && (
+            <button type="button" className="ghost-button" aria-label={TEXT.newChat} onClick={startNew}>
+              <PlusIcon /> <span>{TEXT.newChat}</span>
+            </button>
+          )}
           <button type="button" className="ghost-button" aria-label="Connect Telegram" onClick={connect}>
             <TelegramIcon /> <span>Connect Telegram</span>
           </button>
@@ -88,17 +146,42 @@ export function ChatPage(props: {
           )}
         </p>
       )}
-      <Conversation key={chatNumber} {...props} />
+      {openError && <p className="telegram-note open-error" role="alert">{openError}</p>}
+      <div className="chat-body">
+        {sidebar && (
+          <>
+            <aside id="chat-sidebar" className="sidebar"
+                   onKeyDown={(e) => { if (e.key === "Escape" && !wide) setSidebar(false); }}>
+              <ChatHistory token={props.token} activeId={current.id} refreshKey={refreshKey}
+                           onOpen={(id) => void openChat(id)} onNew={startNew}
+                           onDeleted={(id) => { if (id === current.id) startNew(); }}
+                           onUnauthorized={props.onUnauthorized}
+                           onClose={() => setSidebar(false)} closeLabel="Hide chats" />
+            </aside>
+            {!wide && <div className="sidebar-scrim" aria-hidden="true" onClick={() => setSidebar(false)} />}
+          </>
+        )}
+        <Conversation key={current.id} sessionId={current.id} initial={current.messages}
+                      token={props.token} email={props.email} onUnauthorized={props.onUnauthorized}
+                      onSaved={() => setRefreshKey((n) => n + 1)} />
+      </div>
     </div>
   );
 }
 
-function Conversation(props: { token: string; email: string; onUnauthorized: () => void }) {
-  const [messages, setMessages] = useState<Message[]>([]);
+function Conversation(props: {
+  token: string;
+  email: string;
+  sessionId: string;
+  initial: Message[];
+  onUnauthorized: () => void;
+  /** An answer came back, so the chat was saved: refresh the history list. */
+  onSaved: () => void;
+}) {
+  const [messages, setMessages] = useState<Message[]>(props.initial);
   const [question, setQuestion] = useState("");
   const [busy, setBusy] = useState(false);
-  const sessionId = useRef(newSessionId());
-  const nextId = useRef(1);
+  const nextId = useRef(props.initial.length + 1);
   const bottom = useRef<HTMLDivElement>(null);
   const input = useRef<HTMLTextAreaElement>(null);
 
@@ -132,7 +215,8 @@ function Conversation(props: { token: string; email: string; onUnauthorized: () 
     add({ role: "user", text });
     setBusy(true);
     try {
-      add({ role: "assistant", response: await chat(props.token, text, sessionId.current) });
+      add({ role: "assistant", response: await chat(props.token, text, props.sessionId) });
+      props.onSaved();
     } catch (err) {
       if (err instanceof Unauthorized) {
         props.onUnauthorized(); // drops the token and, with it, this conversation

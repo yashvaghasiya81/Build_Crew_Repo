@@ -11,7 +11,9 @@ from collections.abc import Mapping
 from dataclasses import dataclass, field
 from typing import Any, Literal
 
-IntentLabel = Literal["vector", "sql", "both", "unclear"]
+# `catalog` (spec 013): the user asks which documents they may see, not what one says.
+# `overview` (spec 013): the user asks about a whole area of documents ("HR policies").
+IntentLabel = Literal["vector", "sql", "both", "unclear", "catalog", "overview"]
 
 
 @dataclass(frozen=True)
@@ -24,6 +26,16 @@ class RetrievedChunk:
     ordinal: int
     text: str
     rank: int = 0
+
+
+@dataclass(frozen=True)
+class VisibleDocument:
+    """One document the requesting user may see (spec 013): metadata only, no text."""
+
+    source: str
+    source_id: str
+    title: str
+    document_id: uuid.UUID | None = None
 
 
 CitationKind = Literal["document", "table"]

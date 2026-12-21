@@ -1,12 +1,13 @@
 """Retrieval contracts: the chunk search (semantic and keyword) and the optional reranker."""
 
+import uuid
 from collections.abc import Sequence
 from typing import Protocol
 
 from sqlalchemy.orm import Session
 
 from rag.access import User
-from rag.shared import RetrievedChunk
+from rag.shared import RetrievedChunk, VisibleDocument
 
 
 class ChunkSearch(Protocol):
@@ -20,6 +21,16 @@ class ChunkSearch(Protocol):
     def keyword(
         self, session: Session, user: User, question: str, n: int
     ) -> list[RetrievedChunk]: ...
+
+    def documents(self, session: Session, user: User) -> list[VisibleDocument]:
+        """The documents `user` may see, metadata only (spec 013)."""
+        ...
+
+    def document_chunks(
+        self, session: Session, user: User, document_ids: Sequence[uuid.UUID], per_document: int
+    ) -> list[RetrievedChunk]:
+        """The first `per_document` chunks of each listed document `user` may see (spec 013)."""
+        ...
 
 
 class Reranker(Protocol):

@@ -20,16 +20,27 @@ export type ChatResponse = {
   note: string | null;
 };
 
-async function post(path: string, body: unknown, token?: string): Promise<Response> {
-  const headers: Record<string, string> = { "Content-Type": "application/json" };
+/** One API call. A 401 always throws `Unauthorized`; other statuses are left to the caller. */
+export async function request(
+  method: "GET" | "POST" | "PATCH" | "DELETE",
+  path: string,
+  body?: unknown,
+  token?: string,
+): Promise<Response> {
+  const headers: Record<string, string> = {};
+  if (body !== undefined) headers["Content-Type"] = "application/json";
   if (token) headers.Authorization = `Bearer ${token}`;
   const res = await fetch(`${API_URL}${path}`, {
-    method: "POST",
+    method,
     headers,
     body: body === undefined ? undefined : JSON.stringify(body),
   });
   if (res.status === 401) throw new Unauthorized();
   return res;
+}
+
+function post(path: string, body: unknown, token?: string): Promise<Response> {
+  return request("POST", path, body, token);
 }
 
 export async function login(email: string, password: string): Promise<string> {
@@ -64,7 +75,8 @@ export async function connectTelegram(token: string): Promise<TelegramLink> {
 }
 
 export async function chat(token: string, question: string, sessionId: string): Promise<ChatResponse> {
-  const res = await post("/chat", { question, session_id: sessionId }, token);
+  // save_history: this chat is kept in the user's chat history (spec 014). Telegram never sends it.
+  const res = await post("/chat", { question, session_id: sessionId, save_history: true }, token);
   if (!res.ok) {
     const data: { detail?: string } = await res.json().catch(() => ({}));
     throw new Error(data.detail ?? "Something went wrong. Please try again later.");

@@ -5,6 +5,7 @@ import App from "./App";
 import { PRODUCT_NAME } from "./brand";
 import "./tokens.css";
 import "./styles.css";
+import "./history.css";
 
 // Shows a message instead of a blank page if rendering ever fails.
 class ErrorBoundary extends Component<{ children: ReactNode }, { failed: boolean }> {
