@@ -57,6 +57,28 @@ async def scheduled_sync(ctx: dict[str, Any]) -> dict[str, Any]:
     return {"sources": list(summary)}
 
 
+def _upload_sync_all() -> dict[str, Any]:
+    done: dict[str, Any] = {}
+    for slug in service.active_tenants():
+        try:
+            reports = service.run_sync(only=service.UPLOAD_SOURCE, tenant=slug)
+            done[slug] = reports[service.UPLOAD_SOURCE].to_dict() if reports else {}
+        except SyncRefused:
+            done[slug] = {"skipped": True}
+    return done
+
+
+async def upload_sync(ctx: dict[str, Any]) -> dict[str, Any]:
+    """Spec 017: ingest the admin-panel uploads of every active tenant, every minute."""
+    try:
+        summary = await asyncio.to_thread(_upload_sync_all)
+    except Exception as exc:  # noqa: BLE001 - only the class name may leave the process
+        log.error("ingestion.upload_sync_failed", error_type=type(exc).__name__)
+        return {"failed": type(exc).__name__}
+    log.info("ingestion.upload_sync_done", tenants=list(summary))
+    return {"tenants": list(summary)}
+
+
 def _cron_jobs() -> list[CronJob]:
     enabled, every, at_startup = _schedule()
     if not enabled:
@@ -68,12 +90,13 @@ def _cron_jobs() -> list[CronJob]:
             run_at_startup=at_startup,
             unique=True,
             timeout=3600,
-        )
+        ),
+        cron(upload_sync, minute=set(range(60)), unique=True, timeout=600),
     ]
 
 
 class WorkerSettings:
-    functions: ClassVar[list[Any]] = [scheduled_sync]
+    functions: ClassVar[list[Any]] = [scheduled_sync, upload_sync]
     cron_jobs: ClassVar[list[CronJob]] = _cron_jobs()
     redis_settings = RedisSettings.from_dsn(os.environ.get("REDIS_URL", "redis://localhost:6379/0"))
     max_jobs = 1  # one sync at a time (the sync's own DB lock is the hard guard)

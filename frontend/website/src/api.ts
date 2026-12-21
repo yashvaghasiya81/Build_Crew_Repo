@@ -1,7 +1,7 @@
 // Calls to the Build_Crew API (spec 003). The token is passed in by the caller and is
 // never stored here or in browser storage (FR-048).
 
-const API_URL: string = import.meta.env.VITE_API_URL ?? "http://localhost:8000";
+export const API_URL: string = import.meta.env.VITE_API_URL ?? "http://localhost:8000";
 
 export class Unauthorized extends Error {}
 /** Sign-in refused: wrong email or password. */
@@ -22,7 +22,7 @@ export type ChatResponse = {
 
 /** One API call. A 401 always throws `Unauthorized`; other statuses are left to the caller. */
 export async function request(
-  method: "GET" | "POST" | "PATCH" | "DELETE",
+  method: "GET" | "POST" | "PUT" | "PATCH" | "DELETE",
   path: string,
   body?: unknown,
   token?: string,
@@ -97,5 +97,14 @@ export async function chat(token: string, question: string, sessionId: string): 
     const data: { detail?: string } = await res.json().catch(() => ({}));
     throw new Error(data.detail ?? "Something went wrong. Please try again later.");
   }
+  return res.json();
+}
+
+export type Me = { id: string; email: string; role: "admin" | "member"; tenant_id: string };
+
+/** Who is signed in, with the role the server loaded from the database (spec 017). */
+export async function me(token: string): Promise<Me> {
+  const res = await request("GET", "/auth/me", undefined, token);
+  if (!res.ok) throw new ServiceUnavailable();
   return res.json();
 }

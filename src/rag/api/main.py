@@ -18,7 +18,6 @@ import yaml
 from fastapi import Depends, FastAPI, Header, HTTPException, Request, Response, status
 from fastapi.exception_handlers import request_validation_exception_handler
 from fastapi.exceptions import RequestValidationError
-from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from pydantic import BaseModel, StrictBool, StrictStr
@@ -35,6 +34,9 @@ from rag.access import (
     SqlUserGroupStore,
     User,
 )
+from rag.admin import AdminService, SqlAdminStore
+from rag.api.admin_routes import build_admin_router
+from rag.api.cors import TenantCORSMiddleware
 from rag.assistant import (
     ChatAssistant,
     ChatFailed,
@@ -139,6 +141,7 @@ class MeResponse(BaseModel):
     email: str
     groups: list[str]
     tenant_id: str
+    role: str
 
 
 class ChatRequest(BaseModel):
@@ -334,6 +337,8 @@ def create_app(
     rate_limiter: RateLimiter | None = None,
     history: ChatHistory | None = None,
     password_login: bool | None = None,
+    admin_service: AdminService | None = None,
+    cors_ttl_seconds: float = 60.0,
 ) -> FastAPI:
     app_tracing.setup()  # off unless APP_TRACING=1; never stops the app
 
@@ -342,6 +347,9 @@ def create_app(
         if access_service is None:
             configure_logging()
             app.state.access_service = _build_access_service()
+            app.state.admin_service = AdminService(
+                SqlAdminStore(make_engine(get_settings().database_url))
+            )
             app.state.history = build_chat_history(get_settings().database_url)
             app.state.assistant = _build_assistant(app.state.history)
             app.state.rate_limiter = _build_rate_limiter()
@@ -351,13 +359,19 @@ def create_app(
         yield
 
     app = FastAPI(title="Build_Crew RAG Assistant", lifespan=lifespan)
-    # Only the configured frontend origins (website and widget host) may call the API from a
-    # browser (spec 003 FR-050). The token travels in the Authorization header, so no cookies
-    # or credentials mode.
+    # Only the configured development origins and the websites active tenants allowed may call
+    # the API from a browser (spec 003 FR-050, spec 017 FR-011). The token travels in the
+    # Authorization header, so no cookies or credentials mode.
+    def tenant_origins() -> frozenset[str]:
+        service: AccessService | None = getattr(app.state, "access_service", None)
+        return service.allowed_origins() if service is not None else frozenset()
+
     app.add_middleware(
-        CORSMiddleware,
-        allow_origins=parse_origins(widget_origin or _widget_origin()),
-        allow_methods=["GET", "POST", "PATCH", "DELETE"],
+        TenantCORSMiddleware,
+        static_origins=parse_origins(widget_origin or _widget_origin()),
+        origin_loader=tenant_origins,
+        ttl=cors_ttl_seconds,
+        allow_methods=["GET", "POST", "PUT", "PATCH", "DELETE"],
         allow_headers=["Authorization", "Content-Type"],
         allow_credentials=False,
     )
@@ -366,6 +380,7 @@ def create_app(
         app.state.assistant = assistant
         app.state.rate_limiter = rate_limiter
         app.state.history = history
+        app.state.admin_service = admin_service
     app.state.bot_secret = bot_secret
     app.state.bot_username = bot_username
     limit = max_question_chars or load_max_question_chars(get_settings_rag_config())
@@ -437,6 +452,7 @@ def create_app(
             email=user.email,
             groups=sorted(str(g) for g in user.groups),
             tenant_id=str(user.tenant_id),
+            role=user.role,
         )
 
     @app.post("/auth/link-code", status_code=status.HTTP_201_CREATED)
@@ -590,6 +606,9 @@ def create_app(
         if not _history(request).delete(user.id, conversation_id):
             raise _NOT_FOUND
         return Response(status_code=status.HTTP_204_NO_CONTENT)
+
+    # Spec 017: the admin panel. The role check uses the same per-request DB load as every route.
+    app.include_router(build_admin_router(current_user, lambda: get_settings().public_url))
 
     return app
 

@@ -332,3 +332,4 @@ button:disabled { cursor: default; }
 .divider { display: flex; align-items: center; gap: 12px; color: var(--c-muted); font-size: 13px; margin: 4px 0; }
 .divider::before, .divider::after { content: ""; flex: 1; border-top: 1px solid currentColor; opacity: 0.3; }
 .login-footer a { color: inherit; }
+.admin-denied { display: grid; place-items: center; gap: 16px; min-height: 60vh; text-align: center; }

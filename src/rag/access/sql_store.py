@@ -16,7 +16,7 @@ from rag.shared import CUBEGLE_TENANT_ID
 
 _USER_SELECT = (
     "SELECT u.id, u.email, u.password_hash, u.acl_version, u.tenant_id, "
-    "t.status = 'active' AS tenant_active "
+    "t.status = 'active' AS tenant_active, u.role, u.disabled "
     "FROM users u JOIN tenants t ON t.id = u.tenant_id"
 )
 
@@ -37,6 +37,8 @@ class SqlUserGroupStore:
             row.acl_version,
             row.tenant_id,
             bool(row.tenant_active),
+            row.role,
+            bool(row.disabled),
         )
 
     def get_user(self, user_id: uuid.UUID) -> UserRecord | None:
@@ -56,6 +58,13 @@ class SqlUserGroupStore:
                 text("SELECT id FROM tenants WHERE slug = :slug"), {"slug": slug}
             ).scalar_one_or_none()
         return found if isinstance(found, uuid.UUID) else None
+
+    def allowed_origins(self) -> frozenset[str]:
+        with self._engine.connect() as conn:
+            rows = conn.execute(
+                text("SELECT DISTINCT unnest(allowed_origins) FROM tenants WHERE status = 'active'")
+            ).scalars()
+            return frozenset(str(o) for o in rows)
 
     def get_tenant(self, slug: str) -> TenantInfo | None:
         with self._engine.connect() as conn:

@@ -1,6 +1,6 @@
 """`python -m rag.ingestion sync`: sync the enabled sources and print each report as JSON.
 
-`--source NAME` syncs only that source. `--tenant SLUG` syncs that tenant (spec 015; default
+`--source NAME` syncs only that source (`upload`: the admin-panel uploads, spec 017). `--tenant SLUG` syncs that tenant (spec 015; default
 cubegle, whose sources are unchanged; any other tenant syncs `data/tenants/<slug>/raw`). Exit codes: 0 every run completed, 1 a run aborted
 or failed, 2 refused (another sync holds the lock). On any error only the exception's class
 name is printed: messages and tracebacks can carry document text, notes, canaries or

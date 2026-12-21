@@ -141,3 +141,21 @@ http on :80 redirects there. CubexHR stays on http://<host>:5174.
 4. Password sign-in is still on (`AUTH_PASSWORD_LOGIN=true`, the default). Set it to `false` in `.env` for a
    customer deployment; the password form then disappears.
 5. Keycloak admin console: `https://<host>/kc/admin/` (admin / `KEYCLOAK_ADMIN_PASSWORD`, default `changeme`).
+
+## Admin panel (spec 017)
+
+Seeded admins: **alice** (Cubegle) and **erin** (Acme). Everyone else is a member.
+
+1. `https://<host>/` → sign in as alice → **Admin** in the top bar (or open `https://<host>/admin`).
+2. Users: add `newbie@example.com` (they sign in with SSO once they exist in Keycloak with a verified email); disable
+   and enable someone. You can't disable yourself or remove the last admin (409 message).
+3. Groups: create a group, add dave. Documents: upload a `.md`/`.txt`/`.pdf`/`.docx` (≤ 10 MB) for that group →
+   "pending". The ingestion worker picks it up within a minute (`uv run arq rag.ingestion.worker.WorkerSettings`), or
+   run `uv run --env-file .env.ingest python -m rag.ingestion sync --source upload` → "ingested". Dave's question
+   now cites it; delete it and it's gone. Synced documents (local, Drive) can't be deleted here.
+4. Widget: allowed websites (https, or http://localhost for testing), title, colour, and the embed snippet. A newly
+   allowed website may call the API within 60 s.
+5. Usage: questions per day for the last 30 days (counts only).
+6. As bob: the Admin button is hidden, `/admin` says it's only for admins, and every `/admin/*` call is 403.
+   As erin: only Acme people, groups and documents; a Cubegle id gives 404.
+7. Everything at once: `uv run --env-file .env python scripts/admin_smoke.py --insecure`.

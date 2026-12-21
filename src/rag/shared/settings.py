@@ -52,6 +52,8 @@ class Settings(BaseSettings):
     # inside Docker (for the signing keys).
     keycloak_public_url: str = "https://192.168.1.11/kc"
     keycloak_internal_url: str = "http://keycloak:8080/kc"
+    # The gateway's public address (spec 017): used in the widget embed snippet.
+    public_url: str = "https://192.168.1.11"
 
 
 @lru_cache

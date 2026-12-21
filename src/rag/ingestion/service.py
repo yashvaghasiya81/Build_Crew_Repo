@@ -45,6 +45,7 @@ from rag.ingestion.base import (
 from rag.ingestion.chunk import chunk_text
 from rag.ingestion.connectors import build
 from rag.ingestion.connectors.local import LocalConnector
+from rag.ingestion.connectors.upload import UploadConnector
 from rag.ingestion.parse import ParseError, extract_text
 from rag.ingestion.settings import IngestSettings, SourceCredentials, SourcesConfig
 from rag.ingestion.sql_store import SqlIngestionStore
@@ -402,6 +403,7 @@ def _yaml(path: Path) -> dict[str, Any]:
     return loaded
 
 
+UPLOAD_SOURCE = UploadConnector.source
 TENANTS_ROOT = REPO_ROOT / "data" / "tenants"
 
 
@@ -419,6 +421,22 @@ def _tenant_id(engine: Any, slug: str) -> uuid.UUID:
     if not isinstance(found, uuid.UUID):
         raise UnknownTenant(slug)
     return found
+
+
+def active_tenants(settings: IngestSettings | None = None) -> list[str]:
+    """Slugs of the active tenants (spec 017: the worker syncs each one's uploads)."""
+    settings = settings or IngestSettings()  # type: ignore[call-arg]
+    engine = create_engine(
+        normalize_url(settings.ingest_database_url.get_secret_value()), poolclass=NullPool
+    )
+    try:
+        with engine.connect() as conn:
+            rows = conn.execute(
+                text("SELECT slug FROM tenants WHERE status = 'active' ORDER BY slug")
+            ).scalars()
+            return [str(r) for r in rows]
+    finally:
+        engine.dispose()
 
 
 def run_sync(
@@ -450,17 +468,21 @@ def run_sync(
     try:
         slug = tenant or CUBEGLE_SLUG
         tenant_id = _tenant_id(engine, slug)
-        names = sources.enabled() if slug == CUBEGLE_SLUG else ["local"]
+        # Spec 017: every tenant also has the admin-panel uploads as source `upload`.
+        names = [*(sources.enabled() if slug == CUBEGLE_SLUG else ["local"]), UPLOAD_SOURCE]
         for name in names:
             if only is not None and name != only:
                 continue
-            if slug == CUBEGLE_SLUG:
-                connector = build(name, sources, creds)
-            else:
-                root = TENANTS_ROOT / slug / "raw"
-                connector = LocalConnector(root, sources.connectors.local.manifest)
             with engine.connect() as conn:
-                reports[name] = sync(
+                connector: Connector
+                if name == UPLOAD_SOURCE:
+                    connector = UploadConnector(conn, tenant_id)
+                elif slug == CUBEGLE_SLUG:
+                    connector = build(name, sources, creds)
+                else:
+                    root = TENANTS_ROOT / slug / "raw"
+                    connector = LocalConnector(root, sources.connectors.local.manifest)
+                report = sync(
                     connector,
                     SqlIngestionStore(conn, source=connector.source, tenant_id=tenant_id),
                     get_embedder(),
@@ -468,6 +490,9 @@ def run_sync(
                     overlap=int(chunking["overlap"]),
                     register_path=CANARY_REGISTER,
                 )
+                if isinstance(connector, UploadConnector) and report.aborted is None:
+                    connector.mark_results(report)
+                reports[name] = report
     finally:
         engine.dispose()
     return reports

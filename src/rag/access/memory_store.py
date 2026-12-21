@@ -55,9 +55,17 @@ class InMemoryUserGroupStore:
         password_hash: str | None,
         acl_version: int = 0,
         tenant_id: uuid.UUID = CUBEGLE_TENANT_ID,
+        role: str = "member",
+        disabled: bool = False,
     ) -> None:
         self._users[user_id] = UserRecord(
-            user_id, normalize_email(email), password_hash, acl_version, tenant_id
+            user_id,
+            normalize_email(email),
+            password_hash,
+            acl_version,
+            tenant_id,
+            role=role,
+            disabled=disabled,
         )
         self._groups.setdefault(user_id, set())
 
@@ -82,6 +90,8 @@ class InMemoryUserGroupStore:
             record.acl_version,
             record.tenant_id,
             active,
+            record.role,
+            record.disabled,
         )
 
     def get_user(self, user_id: uuid.UUID) -> UserRecord | None:
@@ -99,6 +109,9 @@ class InMemoryUserGroupStore:
 
     def tenant_id_for_slug(self, slug: str) -> uuid.UUID | None:
         return self._tenants.get(slug)
+
+    def allowed_origins(self) -> frozenset[str]:
+        return frozenset()
 
     def get_groups(self, user_id: uuid.UUID) -> frozenset[uuid.UUID]:
         return frozenset(self._groups.get(user_id, set()))

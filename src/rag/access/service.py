@@ -53,7 +53,7 @@ class AccessService:
         """The user's row, or None if the user is gone or their tenant is not active (spec 015
         FR-004). Callers turn None into the same AuthError as any other failure."""
         record = self._store.get_user(user_id)
-        if record is None or not record.tenant_active:
+        if record is None or not record.usable:
             return None
         return record
 
@@ -116,9 +116,13 @@ class AccessService:
         # Hash even for unknown emails or tenants, so timing does not reveal which exist.
         hashed = record.password_hash if record and record.password_hash else DUMMY_HASH
         ok = verify_password(password, hashed)
-        if record is None or not ok or not record.password_hash or not record.tenant_active:
+        if record is None or not ok or not record.password_hash or not record.usable:
             raise AuthError("invalid credentials")
         return self._auth.issue(record.id)
+
+    def allowed_origins(self) -> frozenset[str]:
+        """Websites the active tenants allowed (spec 017 FR-011), for CORS."""
+        return self._store.allowed_origins()
 
     def sso_config(self, tenant_slug: str, origin: str | None = None) -> dict[str, object] | None:
         """Public sign-in settings of an active tenant (spec 016 FR-009), or None.
@@ -164,7 +168,7 @@ class AccessService:
             if candidate is None or not self._store.link_subject(candidate.id, identity.subject):
                 raise AuthError("invalid sign-in")
             record = candidate
-        if record.tenant_id != tenant.id or not record.tenant_active:
+        if record.tenant_id != tenant.id or not record.usable:
             raise AuthError("invalid sign-in")
         return self._auth.issue(record.id), record.email
 
@@ -184,4 +188,5 @@ class AccessService:
             groups=self._store.get_groups(record.id),
             acl_version=record.acl_version,
             tenant_id=record.tenant_id,
+            role=record.role,
         )

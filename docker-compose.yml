@@ -57,6 +57,8 @@ services:
       # (signing keys are fetched there, never over the self-signed public name).
       KEYCLOAK_PUBLIC_URL: ${PUBLIC_URL:-https://192.168.1.11}/kc
       KEYCLOAK_INTERNAL_URL: http://keycloak:8080/kc
+      # Spec 017: the public address, used in the widget embed snippet.
+      PUBLIC_URL: ${PUBLIC_URL:-https://192.168.1.11}
     # No published port (spec 009 Phase 2): the gateway reaches it as api:8000 inside Docker,
     # and the host uses https://localhost/api. This also leaves host port 8000 free for a local
     # `uv run uvicorn ... --port 8000` dev server.

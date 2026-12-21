@@ -52,6 +52,9 @@ MANIFEST = "_access.yaml"
 CANARY_SALT = "build-crew-synthetic-v1"
 FIXED_DATE = datetime(2026, 1, 1, tzinfo=UTC)
 
+# Spec 017: the seeded admin of each tenant.
+SEED_ADMINS = ("alice@example.com", "erin@acme.example")
+
 # (name, email, groups). Alice HR; Bob Sales + IT; Carol HR + Sales + Finance; Dave none.
 # Dave is the "no group" user: he sees only the company-wide documents (spec 002 Assumptions).
 USERS: tuple[tuple[str, str, tuple[str, ...]], ...] = (
@@ -495,6 +498,15 @@ def _seed_tenant(conn: Connection, tenant: TenantData, password_hash: str) -> in
             ),
             {"t": tid, "e": email, "h": password_hash},
         )
+    # Spec 017: each tenant's first admin (they manage the rest in the admin panel). Only
+    # ever promotes, so a re-run never demotes an admin someone added.
+    conn.execute(
+        text(
+            "UPDATE users SET role = 'admin' WHERE tenant_id = :t AND email = ANY(:emails) "
+            "AND role <> 'admin'"
+        ),
+        {"t": tid, "emails": list(SEED_ADMINS)},
+    )
     for group in tenant.groups:
         conn.execute(
             text(
