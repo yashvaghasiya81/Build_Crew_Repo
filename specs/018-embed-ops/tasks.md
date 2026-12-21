@@ -13,10 +13,10 @@
 
 ## Phase 2: User Story 2 - Run it safely (P1)
 
-- [ ] T007 [US2] Commented certbot block in `nginx/nginx.conf`; `docs/DEPLOY.md`
-- [ ] T008 [US2] `backup` service and `scripts/backup.sh`, `scripts/restore.ps1`; restore drill on a temp DB
-- [ ] T009 [US2] `/healthz/deep` in `src/rag/api/main.py`; healthchecks on every service and `uptime-kuma` in `docker-compose.yml`
-- [ ] T010 [US2] Smoke test FR-008 in `tests/integration/test_widget_smoke.py`; commit and tag `saas-p5`
+- [X] T007 [US2] Commented certbot block in `nginx/nginx.conf`; `docs/DEPLOY.md`
+- [X] T008 [US2] `backup` service and `scripts/backup.sh`, `scripts/restore.ps1`; restore drill on a temp DB
+- [X] T009 [US2] `/healthz/deep` in `src/rag/api/main.py`; healthchecks on every service and `uptime-kuma` in `docker-compose.yml`
+- [X] T010 [US2] Smoke test FR-008 in `tests/integration/test_widget_smoke.py`; commit and tag `saas-p5`
 
 ## Phase 3: User Story 3 - Legal (P2)
 

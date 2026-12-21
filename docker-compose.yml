@@ -1,5 +1,11 @@
 services:
   postgres:
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U rag_owner -d rag_assistant -q"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 20s
     image: pgvector/pgvector:pg16
     environment:
       POSTGRES_DB: rag_assistant
@@ -13,11 +19,23 @@ services:
       - pgdata:/var/lib/postgresql/data
 
   redis:
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 20s
     image: redis:7-alpine
     ports:
       - "6379:6379"
 
   pgadmin:
+    healthcheck:
+      test: ["CMD-SHELL", "wget -q -O /dev/null http://localhost:80/misc/ping || exit 1"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 20s
     image: dpage/pgadmin4:latest
     environment:
       PGADMIN_DEFAULT_EMAIL: admin@example.com
@@ -30,6 +48,12 @@ services:
       - pgadmin_data:/var/lib/pgadmin
 
   api:
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8000/healthz/deep', timeout=5)"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 120s
     build: .
     # --extra evals keeps the tracing packages (Phoenix, spec 005); without it `uv run` removes them at start.
     # --proxy-headers: logs show the user's IP from the gateway's X-Forwarded-For (spec 009 FR-008).
@@ -97,6 +121,12 @@ services:
   # on first start). Reached only through the gateway at https://<host>/kc/ (no published port).
   # Admin console: https://<host>/kc/admin/ (admin / KEYCLOAK_ADMIN_PASSWORD).
   keycloak:
+    healthcheck:
+      test: ["CMD-SHELL", "exec 3<>/dev/tcp/localhost/9000 && printf 'GET /kc/health/ready HTTP/1.1\\r\\nHost: localhost\\r\\nConnection: close\\r\\n\\r\\n' >&3 && grep -q UP <&3"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 120s
     image: quay.io/keycloak/keycloak:26.0
     command: ["start-dev", "--import-realm"]
     environment:
@@ -121,6 +151,12 @@ services:
 
   # Telegram channel (spec 006). Dev: long polling, no public URL needed.
   telegram:
+    healthcheck:
+      test: ["CMD", "python", "-c", "import os; os.kill(1, 0)"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 20s
     build: .
     command: uv run python -m src.rag.telegram
     env_file: .env
@@ -137,6 +173,12 @@ services:
   # Telegram channel, production shape: webhook behind HTTPS. Its own process, as the API may
   # not import the telegram module (spec 006, plan Decisions "Webhook placement").
   telegram-webhook:
+    healthcheck:
+      test: ["CMD", "python", "-c", "import socket; socket.create_connection(('localhost', 8080), 3)"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 20s
     build: .
     command: uv run uvicorn src.rag.telegram.webhook:app --host 0.0.0.0 --port 8080
     env_file: .env
@@ -156,6 +198,12 @@ services:
   # Eval dashboard (spec 005): Arize Phoenix. Start with `docker compose --profile evals up -d phoenix`;
   # UI and OTLP/HTTP traces on http://localhost:6006 (the runs send traces only with EVAL_TRACING=1).
   phoenix:
+    healthcheck:
+      test: ["CMD", "/usr/bin/python3.13", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:6006/', timeout=5)"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 120s
     image: arizephoenix/phoenix:latest
     profiles: ["evals"]
     environment:
@@ -168,6 +216,12 @@ services:
 
   # Full-page chat website (frontend/website).
   web:
+    healthcheck:
+      test: ["CMD-SHELL", "wget -q -O /dev/null http://127.0.0.1:5173/ || exit 1"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 20s
     build: ./frontend/website
     environment:
       # Relative URL: the browser calls the API through the gateway on the page's own origin
@@ -185,6 +239,12 @@ services:
   # the gateway's :5174 entrance (spec 009 FR-013), which also serves /api on the same origin, so
   # the chatbot works at any host address with no CORS. No port of its own.
   widget:
+    healthcheck:
+      test: ["CMD-SHELL", "wget -q -O /dev/null http://127.0.0.1:5174/ || exit 1"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 20s
     build: ./frontend/widget
     environment:
       VITE_API_URL: ${WIDGET_API_URL:-/api}
@@ -198,6 +258,12 @@ services:
   # Open https://<host-ip>/ (spec 016: http on :80 redirects there). Make the dev certificate first:
   # scripts/make_dev_cert.ps1.
   gateway:
+    healthcheck:
+      test: ["CMD-SHELL", "wget -q -O /dev/null http://127.0.0.1:8090/ || exit 1"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 20s
     image: nginx:alpine
     ports:
       - "80:80"
@@ -226,6 +292,12 @@ services:
   # report that the gateway serves on http://localhost:7880. Read-only on the log; it never sees
   # requests, so it cannot affect the chatbot. Live updates come over a WebSocket on :7890.
   goaccess:
+    healthcheck:
+      test: ["CMD-SHELL", "wget -q -O /dev/null http://127.0.0.1:7890/ || pgrep goaccess >/dev/null"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 20s
     image: allinurl/goaccess:latest
     command:
       - /var/log/gateway/access.log
@@ -247,9 +319,45 @@ services:
       - gateway
     restart: unless-stopped
 
+  # Nightly database backup (spec 018 FR-007): pg_dump at 02:00 UTC into ./backups, keeping
+  # 7 days. A dump now: `docker compose exec backup /backup.sh once`. Restore:
+  # scripts/restore.ps1.
+  backup:
+    image: pgvector/pgvector:pg16
+    entrypoint: ["sh", "/backup.sh"]
+    environment:
+      PGHOST: postgres
+      PGUSER: rag_owner
+      PGPASSWORD: ${POSTGRES_PASSWORD:-changeme}
+      PGDATABASE: rag_assistant
+      BACKUP_KEEP_DAYS: "7"
+      BACKUP_HOUR_UTC: "02"
+    volumes:
+      - ./scripts/backup.sh:/backup.sh:ro
+      - ./backups:/backups
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -h postgres -U rag_owner -q && test -w /backups"]
+      interval: 60s
+      timeout: 10s
+      retries: 3
+    depends_on:
+      - postgres
+    restart: unless-stopped
+
+  # Monitoring (spec 018 FR-008): Uptime Kuma at http://127.0.0.1:3001 (this machine only).
+  # Add monitors in its UI, e.g. https://gateway/api/healthz/deep (ignore TLS errors in dev).
+  uptime-kuma:
+    image: louislam/uptime-kuma:1
+    ports:
+      - "127.0.0.1:3001:3001"
+    volumes:
+      - uptime_kuma:/app/data
+    restart: unless-stopped
+
 volumes:
   pgdata:
   pgadmin_data:
   phoenix_data:
   gateway_logs:
   goaccess_report:
+  uptime_kuma:

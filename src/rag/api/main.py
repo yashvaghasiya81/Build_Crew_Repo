@@ -8,7 +8,7 @@ wiring is built at startup from settings, after the data-policy check.
 
 import hmac
 import uuid
-from collections.abc import AsyncIterator
+from collections.abc import AsyncIterator, Callable
 from contextlib import asynccontextmanager
 from datetime import datetime
 from pathlib import Path
@@ -272,6 +272,22 @@ def load_max_question_chars(rag_config: Path) -> int:
     return int((config.get("chat") or {}).get("max_question_chars", DEFAULT_MAX_QUESTION_CHARS))
 
 
+def _build_health_checks() -> dict[str, Callable[[], object]]:
+    """The API's own dependencies, as rag_app: the database and Redis (spec 018 FR-008)."""
+    import redis
+    from sqlalchemy import text as sql_text
+
+    settings = get_settings()
+    engine = make_engine(settings.database_url)
+    client = redis.Redis.from_url(settings.redis_url, socket_timeout=2)
+
+    def database() -> object:
+        with engine.connect() as conn:
+            return conn.execute(sql_text("SELECT 1")).scalar_one()
+
+    return {"database": database, "redis": client.ping}
+
+
 def _build_access_service() -> AccessService:
     settings = get_settings()
     enforce_data_policy(settings.data_mode, settings.models_config)
@@ -340,6 +356,7 @@ def create_app(
     password_login: bool | None = None,
     admin_service: AdminService | None = None,
     cors_ttl_seconds: float = 60.0,
+    health_checks: dict[str, Callable[[], object]] | None = None,
 ) -> FastAPI:
     app_tracing.setup()  # off unless APP_TRACING=1; never stops the app
 
@@ -348,6 +365,7 @@ def create_app(
         if access_service is None:
             configure_logging()
             app.state.access_service = _build_access_service()
+            app.state.health_checks = _build_health_checks()
             app.state.admin_service = AdminService(
                 SqlAdminStore(make_engine(get_settings().database_url))
             )
@@ -382,6 +400,7 @@ def create_app(
         app.state.rate_limiter = rate_limiter
         app.state.history = history
         app.state.admin_service = admin_service
+        app.state.health_checks = health_checks or {}
     app.state.bot_secret = bot_secret
     app.state.bot_username = bot_username
     limit = max_question_chars or load_max_question_chars(get_settings_rag_config())
@@ -400,6 +419,19 @@ def create_app(
     @app.get("/healthz")
     def healthz() -> dict[str, str]:
         return {"status": "ok"}
+
+    @app.get("/healthz/deep")
+    def healthz_deep() -> JSONResponse:
+        """Each dependency is `ok` or `failing` (spec 018 FR-008); never an error message."""
+        result: dict[str, str] = {}
+        for name, check in getattr(app.state, "health_checks", {}).items():
+            try:
+                check()
+                result[name] = "ok"
+            except Exception:  # noqa: BLE001 - only ok/failing may leave the process
+                result[name] = "failing"
+        healthy = all(v == "ok" for v in result.values())
+        return JSONResponse(result, status_code=200 if healthy else 503)
 
     @app.get("/auth/config")
     def auth_config(service: Service) -> AuthConfigResponse:
