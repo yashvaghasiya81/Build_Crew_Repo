@@ -198,12 +198,21 @@ function DocumentsTab({ token, users, groups, guard }: Ctx) {
   const [readersG, setReadersG] = useState<string[]>([]);
   const load = useCallback(() => guard(async () => setDocs(await adminApi.documents(token))), [guard, token]);
   useEffect(() => { load(); }, [load]);
+  // Spec 019 FR-008: while an upload is still pending or processing, refresh every 2 s.
+  const busy = docs.some((d) => d.status === "pending" || d.status === "processing");
+  useEffect(() => {
+    if (!busy) return;
+    const timer = window.setInterval(() => {
+      adminApi.documents(token).then(setDocs).catch(() => undefined);
+    }, 2000);
+    return () => window.clearInterval(timer);
+  }, [busy, token]);
   const label = (d: AdminDocument) => [...d.groups.map((g) => groups.find((x) => x.id === g)?.name ?? "?"), ...d.users.map((u) => users.find((x) => x.id === u)?.email ?? "?")].join(", ");
 
   const upload = async (e: FormEvent) => {
     e.preventDefault();
     if (!file) return;
-    if (await guard(() => adminApi.upload(token, file, readersU, readersG), "Uploaded. It will be ready in about a minute.")) {
+    if (await guard(() => adminApi.upload(token, file, readersU, readersG), "Uploaded. Processing has started; the status updates by itself.")) {
       setFile(null);
       (e.target as HTMLFormElement).reset();
       load();
@@ -239,7 +248,7 @@ function DocumentsTab({ token, users, groups, guard }: Ctx) {
               <td>{d.title}</td>
               <td>{d.source}</td>
               <td>{label(d) || "—"}</td>
-              <td>{d.status}{d.reason ? ` (${d.reason})` : ""}</td>
+              <td>{d.status === "processing" ? "processing…" : d.status}{d.reason ? ` (${d.reason})` : ""}</td>
               <td>
                 {d.source === "upload" && (
                   <button type="button" className="ghost-button danger" onClick={() => remove(d)}>Delete</button>

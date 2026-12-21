@@ -93,9 +93,35 @@ services:
       - ./src:/app/src
       - ./configs:/app/configs
 
-  # No worker service: the scheduled sync needs the rag_ingest credentials, which no compose
-  # service may hold (spec 002 FR-066). Run it on the host instead:
-  #   uv run arq rag.ingestion.worker.WorkerSettings
+  # Ingestion worker (spec 019): ingests admin uploads as soon as the API enqueues their job,
+  # with the embedding model loaded once. The ONLY service that loads the rag_ingest
+  # credentials (spec 019 FR-006); it serves no requests and publishes no port. Uploads only
+  # (FR-007): run the full scheduled sync of local/Drive sources on the host, see worker.py.
+  worker:
+    healthcheck:
+      test: ["CMD", "python", "-c", "import os; os.kill(1, 0)"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 120s
+    build: .
+    # --no-dev: no dev tools to install at start, so the worker is ready sooner.
+    command: uv run --no-dev --extra evals arq rag.ingestion.worker.WorkerSettings
+    env_file: .env.ingest
+    environment:
+      # .env.ingest points at localhost; inside Docker the database is the `postgres` service.
+      INGEST_DB_HOST: postgres
+      REDIS_URL: redis://redis:6379/0
+      INGEST_WORKER_UPLOADS_ONLY: "1"
+    restart: unless-stopped
+    depends_on:
+      - postgres
+      - redis
+    volumes:
+      - ./src:/app/src
+      - ./configs:/app/configs
+      # FR-005: the embedding model is downloaded once and kept across rebuilds.
+      - hf_cache:/root/.cache/huggingface
 
   # Keycloak's own database and role in our Postgres (spec 016). Runs once and exits; safe to re-run.
   keycloak-db-init:
@@ -356,6 +382,7 @@ services:
 
 volumes:
   pgdata:
+  hf_cache:
   pgadmin_data:
   phoenix_data:
   gateway_logs:

@@ -234,6 +234,7 @@ def build_admin_router(
 
     @router.post("/documents", status_code=status.HTTP_202_ACCEPTED)
     async def upload_document(
+        request: Request,
         actor: AdminActor,
         svc: Svc,
         file: Annotated[UploadFile, File()],
@@ -247,6 +248,10 @@ def build_admin_router(
             )
         except AdminError as exc:
             raise _fail(exc) from None
+        # Spec 019 FR-001: start ingesting now; never fails the upload.
+        jobs = getattr(request.app.state, "upload_jobs", None)
+        if jobs is not None:
+            await jobs.notify(actor.tenant_id)
         return UploadOut(id=str(upload_id), status="pending")
 
     @router.delete("/documents/{item_id}", status_code=status.HTTP_204_NO_CONTENT)

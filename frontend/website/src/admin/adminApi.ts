@@ -5,7 +5,7 @@ export type AdminUser = { id: string; email: string; role: "admin" | "member"; d
 export type AdminGroup = { id: string; name: string; members: string[] };
 export type AdminDocument = {
   id: string; kind: "document" | "upload"; title: string; source: string;
-  status: "ingested" | "pending" | "failed"; users: string[]; groups: string[];
+  status: "ingested" | "pending" | "processing" | "failed"; users: string[]; groups: string[];
   reason: string | null; updated_at: string | null;
 };
 export type Widget = { tenant: string; widget_key: string; allowed_origins: string[]; title: string; color: string; snippet: string };

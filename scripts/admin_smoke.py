@@ -6,8 +6,8 @@ Signs in with the synthetic password (SYNTHETIC_USER_PASSWORD, default "changeme
 - bob (member) gets 403 on the admin API; erin (Acme admin) sees no Cubegle user and gets 404
   for Cubegle ids;
 - alice (Cubegle admin) makes a group, puts dave in it, uploads a document for that group; the
-  ingestion sync (`python -m rag.ingestion sync --source upload`, run here with `.env.ingest`)
-  ingests it; dave's answer cites it; after alice deletes it, dave no longer gets it;
+  `worker` service ingests it by itself (spec 019, timed); dave's answer cites it; after alice
+  deletes it, dave no longer gets it;
 - a newly allowed website passes CORS within about a minute, then the setting is restored;
 - usage returns per-day counts.
 Leaves nothing behind. Never prints a token.
@@ -17,7 +17,6 @@ from __future__ import annotations
 
 import argparse
 import os
-import subprocess
 import sys
 import time
 import uuid
@@ -111,32 +110,25 @@ def main(argv: list[str] | None = None) -> int:
         up.status_code == 202, "alice uploads a document for her new group", str(up.status_code)
     )
 
-    sync = subprocess.run(
-        [
-            "uv",
-            "run",
-            "--env-file",
-            ".env.ingest",
-            "python",
-            "-m",
-            "rag.ingestion",
-            "sync",
-            "--source",
-            "upload",
-        ],
-        check=False,
-        capture_output=True,
-        text=True,
-        timeout=600,
-    )
-    Check.that(sync.returncode == 0, "ingestion sync of uploads", sync.stderr.strip()[-120:])
-    doc = next(
-        (d for d in http.get("/admin/documents", headers=alice).json() if d["title"] == name), None
-    )
+    # Spec 019: the upload starts the `worker` service's job at once; no manual sync.
+    started = time.monotonic()
+    seen: set[str] = set()
+    doc = None
+    while time.monotonic() - started < 120:
+        doc = next(
+            (d for d in http.get("/admin/documents", headers=alice).json() if d["title"] == name),
+            None,
+        )
+        status = doc["status"] if doc else "missing"
+        seen.add(status)
+        if status in ("ingested", "failed"):
+            break
+        time.sleep(0.5)
+    took = time.monotonic() - started
     Check.that(
         bool(doc) and doc["status"] == "ingested",
-        "upload shows as ingested",
-        str(doc and doc["status"]),
+        "upload ingested by the worker, no manual step",
+        f"{took:.1f}s, statuses seen: {sorted(seen)}",
     )
 
     reply = ask(dave, f"What does the {WORD} policy say?")

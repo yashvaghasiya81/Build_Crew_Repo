@@ -57,7 +57,7 @@ class AdminDocument:
     kind: Literal["document", "upload"]
     title: str
     source: str
-    status: Literal["ingested", "pending", "failed"]
+    status: Literal["ingested", "pending", "processing", "failed"]
     users: tuple[uuid.UUID, ...] = ()
     groups: tuple[uuid.UUID, ...] = ()
     reason: str | None = None

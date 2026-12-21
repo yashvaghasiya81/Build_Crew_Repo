@@ -150,8 +150,9 @@ Seeded admins: **alice** (Cubegle) and **erin** (Acme). Everyone else is a membe
 2. Users: add `newbie@example.com` (they sign in with SSO once they exist in Keycloak with a verified email); disable
    and enable someone. You can't disable yourself or remove the last admin (409 message).
 3. Groups: create a group, add dave. Documents: upload a `.md`/`.txt`/`.pdf`/`.docx` (≤ 10 MB) for that group →
-   "pending". The ingestion worker picks it up within a minute (`uv run arq rag.ingestion.worker.WorkerSettings`), or
-   run `uv run --env-file .env.ingest python -m rag.ingestion sync --source upload` → "ingested". Dave's question
+   "pending" → "processing…" → "ingested" by itself within seconds (spec 019: the `worker` compose service; the list
+   refreshes every 2 s, no Refresh click). If it stays "pending", check `docker compose ps worker` and
+   `docker compose logs worker` (look for `ingestion.worker_ready`). Dave's question
    now cites it; delete it and it's gone. Synced documents (local, Drive) can't be deleted here.
 4. Widget: allowed websites (https, or http://localhost for testing), title, colour, and the embed snippet. A newly
    allowed website may call the API within 60 s.

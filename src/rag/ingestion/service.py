@@ -50,7 +50,6 @@ from rag.ingestion.parse import ParseError, extract_text
 from rag.ingestion.settings import IngestSettings, SourceCredentials, SourcesConfig
 from rag.ingestion.sql_store import SqlIngestionStore
 from rag.ingestion.tables import TableRejected, parse_rows, table_spec
-from rag.shared.db import normalize_url
 from rag.shared.embeddings import Embedder, get_embedder
 from rag.shared.logging import configure_logging, get_logger
 from rag.shared.settings import REPO_ROOT
@@ -426,9 +425,7 @@ def _tenant_id(engine: Any, slug: str) -> uuid.UUID:
 def active_tenants(settings: IngestSettings | None = None) -> list[str]:
     """Slugs of the active tenants (spec 017: the worker syncs each one's uploads)."""
     settings = settings or IngestSettings()  # type: ignore[call-arg]
-    engine = create_engine(
-        normalize_url(settings.ingest_database_url.get_secret_value()), poolclass=NullPool
-    )
+    engine = create_engine(settings.database_url(), poolclass=NullPool)
     try:
         with engine.connect() as conn:
             rows = conn.execute(
@@ -437,6 +434,21 @@ def active_tenants(settings: IngestSettings | None = None) -> list[str]:
             return [str(r) for r in rows]
     finally:
         engine.dispose()
+
+
+def tenant_slug(tenant_id: uuid.UUID, settings: IngestSettings | None = None) -> str | None:
+    """Slug of an active tenant by id (spec 019: an upload job names its tenant by id)."""
+    settings = settings or IngestSettings()  # type: ignore[call-arg]
+    engine = create_engine(settings.database_url(), poolclass=NullPool)
+    try:
+        with engine.connect() as conn:
+            found = conn.execute(
+                text("SELECT slug FROM tenants WHERE id = :id AND status = 'active'"),
+                {"id": tenant_id},
+            ).scalar_one_or_none()
+    finally:
+        engine.dispose()
+    return str(found) if found is not None else None
 
 
 def run_sync(
@@ -459,7 +471,7 @@ def run_sync(
     creds = SourceCredentials()
     chunking = _yaml(RAG_CONFIG)["chunking"]
     engine = create_engine(
-        normalize_url(settings.ingest_database_url.get_secret_value()),
+        settings.database_url(),
         hide_parameters=True,
         echo=False,
         poolclass=NullPool,

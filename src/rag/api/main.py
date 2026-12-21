@@ -37,6 +37,7 @@ from rag.access import (
 from rag.admin import AdminService, SqlAdminStore
 from rag.api.admin_routes import build_admin_router
 from rag.api.cors import TenantCORSMiddleware
+from rag.api.upload_jobs import UploadJobs
 from rag.api.widget_routes import build_widget_router
 from rag.assistant import (
     ChatAssistant,
@@ -372,6 +373,7 @@ def create_app(
             app.state.history = build_chat_history(get_settings().database_url)
             app.state.assistant = _build_assistant(app.state.history)
             app.state.rate_limiter = _build_rate_limiter()
+            app.state.upload_jobs = UploadJobs(get_settings().redis_url)
             secret = get_settings().telegram_bot_secret
             app.state.bot_secret = secret.get_secret_value() if secret else None
             app.state.bot_username = get_settings().telegram_bot_username
