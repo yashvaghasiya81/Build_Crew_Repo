@@ -3,7 +3,15 @@ embeddings, and the value types the spec 003/004 layers exchange."""
 
 from rag.shared.audit import AuditRecord, write_audit
 from rag.shared.data_policy import DataPolicyError, enforce_channel_policy, enforce_data_policy
-from rag.shared.db import make_engine, normalize_url, user_session
+from rag.shared.db import (
+    TenantDatabases,
+    app_databases,
+    as_databases,
+    engine_for_user,
+    make_engine,
+    normalize_url,
+    user_session,
+)
 from rag.shared.embeddings import Embedder, SentenceTransformerEmbedder, get_embedder
 from rag.shared.llm import (
     AdkBackend,
@@ -73,14 +81,18 @@ __all__ = [
     "SentenceTransformerEmbedder",
     "Settings",
     "TaskRoute",
+    "TenantDatabases",
     "TokenMeter",
     "Turn",
     "ValidQuery",
     "VisibleDocument",
+    "app_databases",
+    "as_databases",
     "check_model_ids",
     "configure_logging",
     "enforce_channel_policy",
     "enforce_data_policy",
+    "engine_for_user",
     "get_embedder",
     "get_logger",
     "get_settings",

@@ -55,12 +55,13 @@ from rag.shared import (
     RateLimitConfig,
     RateLimited,
     RateLimiter,
+    TenantDatabases,
+    app_databases,
     app_tracing,
     configure_logging,
     enforce_data_policy,
     get_logger,
     get_settings,
-    make_engine,
     metering,
 )
 
@@ -279,14 +280,23 @@ def _build_health_checks() -> dict[str, Callable[[], object]]:
     from sqlalchemy import text as sql_text
 
     settings = get_settings()
-    engine = make_engine(settings.database_url)
+    databases = _databases()
     client = redis.Redis.from_url(settings.redis_url, socket_timeout=2)
 
     def database() -> object:
-        with engine.connect() as conn:
-            return conn.execute(sql_text("SELECT 1")).scalar_one()
+        # The directory and every tenant database in use (spec 020).
+        for engine in databases.all_engines():
+            with engine.connect() as conn:
+                conn.execute(sql_text("SELECT 1")).scalar_one()
+        return 1
 
     return {"database": database, "redis": client.ping}
+
+
+def _databases() -> TenantDatabases:
+    """The directory database and each tenant's own database (spec 020)."""
+    settings = get_settings()
+    return app_databases(settings.database_url, settings.tenant_db_passwords_file)
 
 
 def _build_access_service() -> AccessService:
@@ -299,7 +309,7 @@ def _build_access_service() -> AccessService:
     )
     return AccessService(
         provider,
-        SqlUserGroupStore(make_engine(settings.database_url)),
+        SqlUserGroupStore(_databases()),
         link_codes=RedisLinkCodeStore.from_url(settings.redis_url),
         link_key=settings.jwt_secret.get_secret_value().encode("utf-8"),
         bot_links=RedisBotLinkStore.from_url(settings.redis_url),
@@ -367,10 +377,10 @@ def create_app(
             configure_logging()
             app.state.access_service = _build_access_service()
             app.state.health_checks = _build_health_checks()
-            app.state.admin_service = AdminService(
-                SqlAdminStore(make_engine(get_settings().database_url))
+            app.state.admin_service = AdminService(SqlAdminStore(_databases()))
+            app.state.history = build_chat_history(
+                get_settings().database_url, get_settings().tenant_db_passwords_file
             )
-            app.state.history = build_chat_history(get_settings().database_url)
             app.state.assistant = _build_assistant(app.state.history)
             app.state.rate_limiter = _build_rate_limiter()
             app.state.upload_jobs = UploadJobs(get_settings().redis_url)

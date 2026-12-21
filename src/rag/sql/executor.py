@@ -24,7 +24,7 @@ from sqlalchemy import Engine, text
 from sqlalchemy.exc import DBAPIError
 
 from rag.access import User
-from rag.shared import QueryResult, ValidQuery
+from rag.shared import QueryResult, TenantDatabases, ValidQuery, engine_for_user
 from rag.sql.base import QueryFailed, QueryTimeout
 from rag.sql.config import SqlPolicy
 
@@ -34,14 +34,15 @@ _QUERY_CANCELED = "57014"
 class PgQueryRunner:
     role = "rag_reader"
 
-    def __init__(self, engine: Engine, policy: SqlPolicy) -> None:
+    def __init__(self, engine: Engine | TenantDatabases, policy: SqlPolicy) -> None:
         self._engine = engine
         self._policy = policy
 
     def run(self, query: ValidQuery, user: User) -> QueryResult:
         policy = self._policy
         try:
-            with self._engine.connect() as conn:
+            # Spec 020: the user's own tenant database.
+            with engine_for_user(self._engine, user.id).connect() as conn:
                 trans = conn.begin()
                 try:
                     conn.execute(text("SET TRANSACTION READ ONLY"))

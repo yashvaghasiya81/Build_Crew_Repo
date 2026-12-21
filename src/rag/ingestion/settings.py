@@ -16,6 +16,7 @@ from pydantic_settings import BaseSettings, SettingsConfigDict
 from sqlalchemy.engine import make_url
 
 from rag.shared.db import normalize_url
+from rag.shared.settings import REPO_ROOT
 
 
 class IngestSettings(BaseSettings):
@@ -26,6 +27,9 @@ class IngestSettings(BaseSettings):
     # Spec 019: inside Docker the URL's `localhost` is the container itself, so the `worker`
     # service sets INGEST_DB_HOST=postgres. Not a secret; the password is never copied.
     ingest_db_host: str | None = None
+    # Spec 020: passwords of the tenant databases' ingest logins (`rag_ingest_<slug>`), a
+    # git-ignored JSON file written by scripts/tenant_db.py; only the worker mounts it.
+    tenant_ingest_passwords_file: Path = REPO_ROOT / "secrets" / "tenant_ingest.json"
 
     def database_url(self) -> str:
         url = normalize_url(self.ingest_database_url.get_secret_value())

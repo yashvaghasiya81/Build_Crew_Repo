@@ -92,6 +92,9 @@ services:
     volumes:
       - ./src:/app/src
       - ./configs:/app/configs
+      # Spec 020: the passwords of each tenant database's app login (rag_app_<slug>), written by
+      # scripts/tenant_db.py. Not the ingest ones: those only the worker mounts.
+      - ./secrets/tenant_app.json:/app/secrets/tenant_app.json:ro
 
   # Ingestion worker (spec 019): ingests admin uploads as soon as the API enqueues their job,
   # with the embedding model loaded once. The ONLY service that loads the rag_ingest
@@ -122,6 +125,8 @@ services:
       - ./configs:/app/configs
       # FR-005: the embedding model is downloaded once and kept across rebuilds.
       - hf_cache:/root/.cache/huggingface
+      # Spec 020 FR-006: each tenant database's ingest login (rag_ingest_<slug>); only here.
+      - ./secrets/tenant_ingest.json:/app/secrets/tenant_ingest.json:ro
 
   # Keycloak's own database and role in our Postgres (spec 016). Runs once and exits; safe to re-run.
   keycloak-db-init:

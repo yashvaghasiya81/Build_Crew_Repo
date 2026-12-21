@@ -100,11 +100,17 @@ def test_env_ingest_file_is_git_ignored() -> None:
     assert result.returncode == 0, ".env.ingest must be listed in .gitignore"
 
 
-INGEST_SECRET_NAMES = (".env.ingest", "INGEST_DATABASE_URL", "RAG_INGEST_PASSWORD")
+INGEST_SECRET_NAMES = (
+    ".env.ingest",
+    "INGEST_DATABASE_URL",
+    "RAG_INGEST_PASSWORD",
+    "tenant_ingest.json",  # spec 020 FR-006
+)
 
 
 @pytest.mark.spec("002", "FR-066")
 @pytest.mark.spec("019", "FR-006")
+@pytest.mark.spec("020", "FR-006")
 def test_only_the_worker_service_holds_ingest_credentials() -> None:
     """Only the compose `worker` (no port, serves no requests) loads `.env.ingest`; the API and
     every other service never reference the ingest credentials, and the worker gets no `.env`."""
@@ -127,6 +133,8 @@ def test_only_the_worker_service_holds_ingest_credentials() -> None:
     assert not any(
         k in json.dumps(worker.get("environment", {})) for k in ("JWT_SECRET", "DATABASE_URL")
     )
+    # Spec 020: the tenant app logins are the API's, never the worker's.
+    assert "tenant_app.json" not in json.dumps(worker)
 
 
 @pytest.mark.spec("002", "FR-066")

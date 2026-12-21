@@ -22,6 +22,7 @@ from typing import Any
 
 import yaml
 from sqlalchemy import create_engine, text
+from sqlalchemy.engine import make_url
 from sqlalchemy.pool import NullPool
 
 from rag.ingestion.base import (
@@ -50,6 +51,7 @@ from rag.ingestion.parse import ParseError, extract_text
 from rag.ingestion.settings import IngestSettings, SourceCredentials, SourcesConfig
 from rag.ingestion.sql_store import SqlIngestionStore
 from rag.ingestion.tables import TableRejected, parse_rows, table_spec
+from rag.shared.db import TenantDatabaseUnavailable, load_passwords
 from rag.shared.embeddings import Embedder, get_embedder
 from rag.shared.logging import configure_logging, get_logger
 from rag.shared.settings import REPO_ROOT
@@ -451,6 +453,25 @@ def tenant_slug(tenant_id: uuid.UUID, settings: IngestSettings | None = None) ->
     return str(found) if found is not None else None
 
 
+def _tenant_engine(
+    settings: IngestSettings, directory: Any, tenant_id: uuid.UUID, slug: str
+) -> Any:
+    """The tenant's own database as `rag_ingest_<slug>` (spec 020), else the directory itself."""
+    with directory.connect() as conn:
+        database = conn.execute(
+            text("SELECT database_name FROM tenants WHERE id = :id"), {"id": tenant_id}
+        ).scalar_one_or_none()
+    if database is None:
+        return directory
+    password = load_passwords(settings.tenant_ingest_passwords_file).get(slug)
+    if not password:
+        raise TenantDatabaseUnavailable(slug)
+    url = make_url(settings.database_url()).set(
+        username=f"rag_ingest_{slug}", password=password, database=str(database)
+    )
+    return create_engine(url, hide_parameters=True, echo=False, poolclass=NullPool)
+
+
 def run_sync(
     settings: IngestSettings | None = None, only: str | None = None, tenant: str | None = None
 ) -> dict[str, SyncReport]:
@@ -477,15 +498,18 @@ def run_sync(
         poolclass=NullPool,
     )
     reports: dict[str, SyncReport] = {}
+    data_engine = engine
     try:
         slug = tenant or CUBEGLE_SLUG
         tenant_id = _tenant_id(engine, slug)
+        # Spec 020 FR-005: a tenant with its own database is written there, with its own login.
+        data_engine = _tenant_engine(settings, engine, tenant_id, slug)
         # Spec 017: every tenant also has the admin-panel uploads as source `upload`.
         names = [*(sources.enabled() if slug == CUBEGLE_SLUG else ["local"]), UPLOAD_SOURCE]
         for name in names:
             if only is not None and name != only:
                 continue
-            with engine.connect() as conn:
+            with data_engine.connect() as conn:
                 connector: Connector
                 if name == UPLOAD_SOURCE:
                     connector = UploadConnector(conn, tenant_id)
@@ -506,5 +530,7 @@ def run_sync(
                     connector.mark_results(report)
                 reports[name] = report
     finally:
+        if data_engine is not engine:
+            data_engine.dispose()
         engine.dispose()
     return reports

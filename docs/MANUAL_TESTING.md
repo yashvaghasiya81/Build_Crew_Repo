@@ -176,3 +176,17 @@ Seeded admins: **alice** (Cubegle) and **erin** (Acme). Everyone else is a membe
    `http://127.0.0.1:3001` (create the admin account on first visit, then add monitors).
 6. Legal drafts: footer links on the sign-in page and in the widget → `/legal/*.md`.
 7. Going to a real domain: `docs/DEPLOY.md`.
+
+## A separate database per tenant (spec 020)
+
+- One Postgres server, owner `rag_owner`. `rag_assistant` is now the **directory** (companies, login and widget
+  settings, which user belongs to which company). Cubegle's data is in `rag_cubegle`, Acme's in `rag_acme`.
+- Check: `docker exec build_crew-postgres-1 psql -U rag_owner -l` lists the three databases;
+  `MIGRATION_DATABASE_URL=... uv run python -m scripts.tenant_db verify cubegle` (and `acme`) show equal row counts.
+- Sign in as alice (Cubegle) and erin (Acme): each sees only their own documents, history and tables, as before.
+- Admin: add a user, upload a file, change the widget title; all of it lands in that company's database.
+- New company: add its row to `tenants` (see spec 015), then
+  `uv run python -m scripts.tenant_db create <slug>` and `move <slug>`, restart `api` and `worker`.
+- Logins `rag_app_<slug>` / `rag_ingest_<slug>` have generated passwords in the git-ignored `secrets/` folder
+  (`tenant_app.json` for the API, `tenant_ingest.json` for the worker). Keep that folder; back it up with the dumps.
+- Rollback: restore `backups/pre-isolation.dump` into `rag_assistant` (`scripts/restore.ps1 ... -Replace`), restart.

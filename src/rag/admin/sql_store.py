@@ -8,6 +8,11 @@ therefore finds nothing and becomes the same `NotFound` as an unknown id.
 
 Access changes bump `acl_version` of every affected user in the same transaction (FR-005), so
 cached answers and access refresh on their next request (invariant 2).
+
+Spec 020: everything runs on the admin's tenant database (`TenantDatabases`), except the widget
+settings, which live in the directory database: there `rag_app` reads and updates only the
+admin's own tenant row (`WHERE id` AND the restrictive policy of migration 0013 on
+`app.tenant_id`). A new user is also recorded in the directory, so their requests find it.
 """
 
 from __future__ import annotations
@@ -31,6 +36,7 @@ from rag.admin.base import (
     UsageDay,
     WidgetSettings,
 )
+from rag.shared import TenantDatabases, as_databases
 
 UPLOAD_SOURCE = "upload"
 UPLOAD_PREFIX = "uploads/"
@@ -47,12 +53,12 @@ def _ids(values: Sequence[uuid.UUID] | None) -> list[str]:
 
 
 class SqlAdminStore:
-    def __init__(self, engine: Engine) -> None:
-        self._engine = engine
+    def __init__(self, engine: Engine | TenantDatabases) -> None:
+        self._db = as_databases(engine)
 
     @contextmanager
     def _tx(self, actor: Actor) -> Iterator[Connection]:
-        with self._engine.begin() as conn:
+        with self._db.for_tenant(actor.tenant_id).begin() as conn:
             conn.execute(
                 text("SELECT set_config('app.user_id', :uid, true)"), {"uid": str(actor.id)}
             )
@@ -98,9 +104,11 @@ class SqlAdminStore:
                     ),
                     {"tid": actor.tenant_id, "email": email, "role": role},
                 ).scalar_one()
-                return self._users(conn, actor, new_id)[0]
+                added = self._users(conn, actor, new_id)[0]
         except IntegrityError:
             raise Conflict("A user with this email already exists.") from None
+        self._db.register_user(actor.tenant_id, new_id)  # spec 020: the directory row
+        return added
 
     def update_user(
         self, actor: Actor, user_id: uuid.UUID, role: Role | None, disabled: bool | None
@@ -351,14 +359,24 @@ class SqlAdminStore:
             row.slug, row.widget_key, tuple(row.allowed_origins), row.widget_title, row.widget_color
         )
 
+    @contextmanager
+    def _directory_tx(self, actor: Actor) -> Iterator[Connection]:
+        """The admin's own tenant row in the directory database (spec 020 FR-004)."""
+        with self._db.control.begin() as conn:
+            conn.execute(
+                text("SELECT set_config('app.tenant_id', :tid, true)"),
+                {"tid": str(actor.tenant_id)},
+            )
+            yield conn
+
     def get_widget(self, actor: Actor) -> WidgetSettings:
-        with self._tx(actor) as conn:
+        with self._directory_tx(actor) as conn:
             return self._widget(conn, actor)
 
     def update_widget(
         self, actor: Actor, origins: tuple[str, ...], title: str, color: str
     ) -> WidgetSettings:
-        with self._tx(actor) as conn:
+        with self._directory_tx(actor) as conn:
             conn.execute(
                 text(
                     "UPDATE tenants SET allowed_origins = :o, widget_title = :t, "

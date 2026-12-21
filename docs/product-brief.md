@@ -91,12 +91,13 @@ imported by any module, so ingestion, retrieval and cache all use the same embed
 | `017-admin-panel` | `users.role`, `rag_admin` DB role, `/admin/*` (users, groups, uploads via the ingestion worker, widget, usage), tenant-aware CORS, website Admin page | a member gets 403; an admin never sees or changes another tenant (RLS + app filter) | ✅ Implemented |
 | `018-embed-ops` | `/widget.js` embed with per-tenant Origin check and `frame-ancestors`, demo customer pages, Let's Encrypt docs (`docs/DEPLOY.md`), nightly backups + restore script, healthchecks, `/healthz/deep`, Uptime Kuma, draft legal docs | a website nobody allowed gets no config and cannot frame the chat; every refusal is identical | ✅ Implemented |
 | `019-instant-ingest` | API enqueues an arq job on upload; compose `worker` (the only service with `.env.ingest`) ingests that tenant's uploads at once with the model kept loaded; status `processing`; Admin page auto-refresh | the ingest credentials stay in the worker only; an upload is ingested in seconds with no manual step | ✅ Implemented |
+| `020-database-per-tenant` | directory DB `rag_assistant` (tenants, user → tenant map) + one database per tenant (`rag_cubegle`, `rag_acme`) with its own logins `rag_app_<slug>` / `rag_ingest_<slug>`; `TenantDatabases` router; `scripts/tenant_db.py create/move/verify/purge`; backups of every tenant DB | every query runs on the user's own tenant database; a tenant's login cannot connect to another tenant's database | ✅ Implemented |
 | `007-event-ingestion` | Production ingestion: storage events → queue (arq) → per-document workers + nightly reconciliation; S3/SharePoint/Drive connectors. Design: `docs/event-ingestion.md` | a changed file is searchable within N s; duplicate/out-of-order events are harmless; a lost event is fixed by reconciliation | ⬜ Future |
 
 Open items for the specs that need them: model ids in `configs/models.yaml` are still `TBD`
 (needed by 003); the `changeme` passwords and Redis without auth are hackathon-only.
 
-**After the demo**: Google Drive connector (service account, Drive permissions → ACL), Ollama for intent, S3/OneDrive, OCR + vision, portal `ExternalJWTProvider`, Langfuse. Multi-tenancy is built in spec 015 (tenant from the user's DB row; app filter AND RLS check the tenant).
+**After the demo**: Google Drive connector (service account, Drive permissions → ACL), Ollama for intent, S3/OneDrive, OCR + vision, portal `ExternalJWTProvider`, Langfuse. Multi-tenancy is built in spec 015 (tenant from the user's DB row; app filter AND RLS check the tenant); spec 020 puts each tenant in its own database on the same Postgres server.
 
 ## Demo acceptance (end to end, after 005)
 - `docker compose up` → `uv run python scripts/gen_synthetic_data.py` → ingest → log in as 2 users in the widget and ask:

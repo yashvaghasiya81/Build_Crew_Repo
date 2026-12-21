@@ -43,3 +43,6 @@ nginx/certs/
 frontend/embed-demo/index.html
 soak-reports/
 soak-run.log
+
+# Spec 020: generated passwords of the tenant database logins. Never commit.
+secrets/

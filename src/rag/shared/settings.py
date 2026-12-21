@@ -54,6 +54,9 @@ class Settings(BaseSettings):
     keycloak_internal_url: str = "http://keycloak:8080/kc"
     # The gateway's public address (spec 017): used in the widget embed snippet.
     public_url: str = "https://192.168.1.11"
+    # Spec 020: passwords of the tenant databases' app logins (`rag_app_<slug>`), a git-ignored
+    # JSON file `{"<slug>": "<password>"}` written by scripts/tenant_db.py. Missing = one database.
+    tenant_db_passwords_file: Path = REPO_ROOT / "secrets" / "tenant_app.json"
 
 
 @lru_cache
