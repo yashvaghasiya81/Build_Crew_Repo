@@ -6,7 +6,7 @@ import { ChatResponse, Citation, TelegramLink, Unauthorized, chat, connectTelegr
 import { EXAMPLE_QUESTIONS, PRODUCT_NAME, TEXT, greeting, sourceLabel } from "./brand";
 import { ChatHistory, HistoryIcon } from "./ChatHistory";
 import { SavedTurn, getConversation, newChatId, turnResponse } from "./history";
-import { CopyIcon, LogoMark, LogoutIcon, PlusIcon, SendIcon } from "./icons";
+import { CopyIcon, LogoMark, LogoutIcon, PlusIcon, SendIcon, TelegramIcon } from "./icons";
 
 type Message =
   | { id: number; role: "user"; text: string }
@@ -122,8 +122,8 @@ export function ChatPage(props: {
               <PlusIcon /> <span>{TEXT.newChat}</span>
             </button>
           )}
-          <button type="button" className="ghost-button" onClick={connect}>
-            <span>Connect Telegram</span>
+          <button type="button" className="ghost-button" aria-label="Connect Telegram" onClick={connect}>
+            <TelegramIcon /> <span>Connect Telegram</span>
           </button>
           <span className="account" title={props.email}>
             <span className="avatar" aria-hidden="true">{initial}</span>

@@ -63,6 +63,27 @@ class InMemoryLinkCodeStore:
         return user_id if self._clock() < expires else None
 
 
+class InMemoryBotLinkStore:
+    """Bot links with expiry, for tests. `clock` returns seconds (tests pass a fake clock)."""
+
+    def __init__(self, clock: Callable[[], float] = time.monotonic) -> None:
+        self._clock = clock
+        self._links: dict[str, tuple[uuid.UUID, float]] = {}
+
+    def put(self, key: str, user_id: uuid.UUID, ttl_seconds: int) -> None:
+        self._links[key] = (user_id, self._clock() + ttl_seconds)
+
+    def get(self, key: str) -> uuid.UUID | None:
+        entry = self._links.get(key)
+        if entry is None:
+            return None
+        user_id, expires = entry
+        return user_id if self._clock() < expires else None
+
+    def delete(self, key: str) -> None:
+        self._links.pop(key, None)
+
+
 class InMemoryRevocationStore:
     def __init__(self) -> None:
         self._revoked: dict[str, float] = {}

@@ -13,8 +13,10 @@
 A Telegram bot in direct messages gives the same answers as the web widget. A logged-in user asks
 the web API for a one-time link code (`POST /auth/link-code`), then sends `/link <code>` to the bot.
 The bot redeems the code once over an endpoint that only the bot can call
-(`POST /auth/telegram/redeem`, `X-Bot-Secret`). It gets a normal JWT for that user and stores it
-against the Telegram chat id, with a TTL equal to the token's life. The chat id is only a lookup key
+(`POST /auth/telegram/redeem`, `X-Bot-Secret`). It gets a normal 15-minute JWT for that user and a
+link token, and stores both against the Telegram chat id for the link's life (24 hours, fixed from the
+redeem). When the JWT expires the bot trades the link token for a new one
+(`POST /auth/telegram/refresh`), so the user links once a day at most. The chat id is only a lookup key
 for the stored token; identity still comes from the token's `sub`. Each question is forwarded to
 the existing `POST /chat` over HTTP with that token, so every guardrail, ACL and audit step runs
 unchanged. The bot shows the `answer` text that `/chat` returns, for every outcome, so no access and
@@ -37,7 +39,9 @@ no data look the same. Dev runs long polling; prod runs a webhook in a separate 
 
 **Storage**: No Postgres change and no new role. Redis only:
 - link codes (`access`): `telegram:link_code:{hmac}`, TTL 300 s.
-- linked chats (`telegram`): `telegram:link:{chat_id}` (token, session id), TTL = token lifetime.
+- bot links (`access`): `telegram:bot_link:{hmac}` → user id, TTL = link lifetime (24 h), never extended.
+- linked chats (`telegram`): `telegram:link:{chat_id}` (token, token expiry, link token, session id),
+  TTL = link lifetime.
 Audit records for bot questions are written by `/chat` as the linked user, as today.
 
 **LLM tasks used**: None directly. Questions reach `intent`, `sql` and `answer` through `/chat`,
@@ -69,7 +73,10 @@ which is unchanged.
 | Redeem authentication | Header `X-Bot-Secret` compared with `hmac.compare_digest`; the route exists only when `telegram_bot_secret` is set (otherwise 404) | Simple, and only the bot holds it. Any mismatch returns the same 401 as a bad code | Per-user API keys (heavy); mTLS (infrastructure we do not have) |
 | Redeem body | `{code}` only; no chat id | The server does not need the chat id: the bot stores the token itself. Sending it would look like identity | Sending the chat id so the server can bind the code to it (a binding the server cannot verify) |
 | Stored bot token | Redis hash `telegram:link:{chat_id}` = `{token, session_id}`, TTL = `expires_in` from redeem | Survives a bot restart; expires with the token; chat id is only a key | In-process dict (lost on restart); Postgres (no need for durability) |
-| Token lifetime | Same as the web token (`jwt_ttl_minutes`, default 15) | Revocation and expiry stay as strong as for the web. The cost: linked chats re-link when the token expires | A longer bot token (weakens revocation); a refresh endpoint (not in scope) |
+| Token lifetime | Same as the web token (`jwt_ttl_minutes`, default 15) | Revocation and expiry stay as strong as for the web | A longer bot token (a leaked token would work for a day, on the web too) |
+| Link lifetime (FR-019) | A link token renews the access token for 24 hours from the redeem (`TELEGRAM_LINK_HOURS`, 1–24). Fixed: using it does not extend it | Users ask from Telegram for a day without the web app; the user asked for 24 hours, not 30 days. Fixed expiry needs only a Redis TTL, no Postgres table | Sliding (idle) expiry (a used link could live for ever); 30 days (too long for the user); a Postgres `telegram_links` table (only needed for long-lived links and a device list) |
+| Link token | 32 random bytes (`secrets.token_urlsafe`). The API stores only HMAC-SHA256 of it keyed with `jwt_secret` (`telegram:bot_link:{hmac}` → user id). Renewal needs the bot secret **and** the link token | A leaked bot secret alone cannot mint tokens; a leaked Redis cannot be turned back into link tokens | API maps Telegram user id → user (bot secret alone would mint tokens for every linked user); unkeyed hash |
+| Renewal in the bot | Before `/chat`, renew if the stored token expires within 30 s; on a `/chat` 401, renew once and retry once. If renewal fails, delete the link and reply "link first" | A 401 means the API rejected the request before any model call, so one retry costs nothing | Renewing on every question (extra call each time); no retry (the user would see an error once every 15 minutes) |
 | Webhook placement | Separate ASGI app `rag.telegram.webhook:app`, run by its own uvicorn; checks `X-Telegram-Bot-Api-Secret-Token` with `hmac.compare_digest` | `api/` may not import the telegram module, so the webhook needs its own process. Same `handle_update` as polling | A route in `api/main.py` (boundary violation); polling only in prod (works, but more load and more latency) |
 | How the user links | The web widget's **Connect Telegram** button calls `POST /auth/link-code` and shows `https://t.me/<bot>?start=<code>`. Tapping it opens the bot, and Telegram sends `/start <code>`, which redeems the code. The user never types a code or a password (FR-018) | Works on phone and desktop with no copy-paste; the code is still single-use and 5 minutes | Typing `/link <code>` by hand (what the first version asked for) |
 | Telegram username | `TELEGRAM_BOT_USERNAME` in `.env` (no `@`); without it the link is omitted and the button says Telegram is not set up | The link must name the bot; the API never guesses it | Hard-coding the name in code |
@@ -81,18 +88,23 @@ which is unchanged.
 | Session id | A UUID per linked chat, stored in the link record; `/new` replaces it | Matches the web widget's `session_id` and keeps conversation memory per user (003 FR-044) | Telegram message ids (change with every message) |
 | Logging | Events carry `chat_hash` (first 16 hex of SHA-256 of the chat id), outcome codes and counts. Never question, answer or excerpt text | Ids and outcomes only (FR-014) | Raw chat ids in logs (they identify a person) |
 | Data policy | `enforce_channel_policy(data_mode, "telegram")` in `shared/data_policy.py`, raising when `data_mode == "real"` | Telegram's servers see every reply, so the model-label check (`enforce_data_policy`) is not enough | Reusing `enforce_data_policy` (it checks model labels, not where replies go) |
-| Revocation on web logout | Not handled: a linked chat keeps its token until it expires or the user sends `/logout` | Matches the open item in the spec; revoking by `sub` needs a store scan or an index | Revoke-by-user index now (extra state for a rare case) |
+| Revocation on web logout | Not handled: a linked chat keeps working until its 24 hours end or the user sends `/logout`. `/logout` revokes the link token at the API (`POST /auth/telegram/unlink`). A deleted user is refused at the next renewal | The fixed 24-hour cap bounds the exposure; revoking by user needs an index | Revoke-by-user index and a web "Disconnect" button now (extra state; a follow-up if needed) |
 
 ## Data model
 
 - **Link code (Redis)**: key `telegram:link_code:{hmac}` → user id (string); TTL 300 s. Written by
   `POST /auth/link-code`, read and deleted by `GETDEL` in redeem. No other fields are stored.
-- **Linked chat (Redis)**: key `telegram:link:{chat_id}` → hash `{token, session_id}`; TTL =
-  token lifetime. Written after a successful redeem, rewritten by `/new`, deleted by `/logout`
-  and on a `/chat` 401.
+- **Bot link (Redis, API side)**: key `telegram:bot_link:{hmac(link_token)}` → user id; TTL = link
+  lifetime (86 400 s by default), set at redeem and never extended. Read by refresh, deleted by unlink.
+- **Linked chat (Redis, bot side)**: key `telegram:link:{chat_id}` → hash `{token, token_expires_at,
+  link_token, session_id}`; TTL = link lifetime. Written after a successful redeem; `token` and
+  `token_expires_at` rewritten by a renewal and `session_id` by `/new` (both keep the TTL); deleted by
+  `/logout` and when renewal fails. A record without `link_token` (written before this change) reads
+  as unlinked.
 - **Postgres**: none. `audit_log` is unchanged.
-- **State changes**: a code moves from issued → redeemed (deleted) or expired (TTL). A linked chat
-  moves from linked → cleared (`/logout`, `/chat` 401, or TTL).
+- **State changes**: a code moves from issued → redeemed (deleted) or expired (TTL). A bot link moves
+  from live → revoked (unlink) or expired (TTL). A linked chat moves from linked → cleared (`/logout`,
+  failed renewal, or TTL).
 
 ## Interfaces
 
@@ -100,28 +112,38 @@ which is unchanged.
 - **HTTP, new**: `POST /auth/link-code` (Bearer token; no body) → `201 {code, expires_in: 300}`;
   `401` with the existing generic body on any failure.
 - **HTTP, new**: `POST /auth/telegram/redeem` (header `X-Bot-Secret`; body `{code}`) →
-  `200 {access_token, token_type: "bearer", expires_in}`. Any failure, including a missing or wrong
+  `200 {access_token, token_type: "bearer", expires_in, link_token, link_expires_in}`. Any failure, including a missing or wrong
   secret, a bad or reused code, or a deleted user → `401` with the same body as `/auth/login`.
   Route only registered when `telegram_bot_secret` is configured.
+- **HTTP, new**: `POST /auth/telegram/refresh` (header `X-Bot-Secret`; body `{link_token}`) →
+  `200 {access_token, token_type, expires_in}` for the link's user; any failure → the same `401`.
+- **HTTP, new**: `POST /auth/telegram/unlink` (header `X-Bot-Secret`; body `{link_token}`) → `204`,
+  also for an unknown token; a wrong secret → `401`.
 - **HTTP, new (webhook app)**: `POST /telegram/webhook`, header
   `X-Telegram-Bot-Api-Secret-Token` → `200` or `401`. Run as `rag.telegram.webhook:app`.
 - **Protocols** (`src/rag/telegram/base.py`):
   - `TelegramApi`: `get_updates(offset, timeout) -> list[Update]`, `send_text(chat_id, text) -> None`.
-  - `ApiClient`: `redeem(code) -> str | None` (returns `access_token`), `ask(token, question, session_id) -> ChatReply | Unauthorized`.
-  - `LinkStore`: `get(chat_id) -> Link | None`, `save(chat_id, Link, ttl_seconds)`, `delete(chat_id)`.
-  - `Link`: frozen dataclass `(token: str, session_id: UUID)`.
+  - `ApiClient`: `redeem(code) -> Grant | None`, `refresh(link_token) -> tuple[str, int] | None`,
+    `unlink(link_token) -> None`, `ask(token, question, session_id) -> AskResult`.
+  - `LinkStore`: `get(chat_id) -> Link | None`, `save(chat_id, Link, ttl_seconds)`,
+    `set_session(chat_id, session_id)`, `set_token(chat_id, token, expires_at)`, `delete(chat_id)`.
+  - `Link`: frozen dataclass `(token, session_id, link_token, token_expires_at)`;
+    `Grant`: `(access_token, expires_in, link_token, link_expires_in)`.
 - **Protocol** (`src/rag/access/base.py`): `LinkCodeStore`: `put(key, user_id, ttl_seconds)`,
-  `take(key) -> UUID | None` (atomic get-and-delete).
+  `take(key) -> UUID | None` (atomic get-and-delete). `BotLinkStore`: `put(key, user_id,
+  ttl_seconds)`, `get(key) -> UUID | None`, `delete(key)`.
 - **Service entry** (`src/rag/telegram/service.py`):
   `handle_update(update: Update, deps: BotDeps) -> None`, where `BotDeps` bundles the protocols
   above plus a logger. Commands: `/start`, `/link <code>`, `/new`, `/logout`, text question;
   group and channel chats ignored.
 - **Access** (`src/rag/access/service.py`): `AccessService.create_link_code(user_id) -> str` and
-  `AccessService.redeem_link_code(code) -> IssuedToken` (raises `AuthError`; checks the user still
-  exists before issuing).
+  `AccessService.redeem_link_code(code) -> TelegramGrant` (raises `AuthError`; checks the user still
+  exists before issuing), `refresh_bot_link(link_token) -> IssuedToken` and
+  `unlink_bot(link_token) -> None`.
 - **Public API** (`src/rag/telegram/__init__.py`): `handle_update`, `BotDeps`, `build_deps(settings)`.
 - **Settings** (`shared/settings.py`): `telegram_bot_token`, `telegram_webhook_secret`,
-  `telegram_bot_secret` (all `SecretStr | None`), `api_base_url` (default `http://localhost:8000`).
+  `telegram_bot_secret` (all `SecretStr | None`), `telegram_link_hours` (1–24, default 24),
+  `api_base_url` (default `http://localhost:8000`).
   All read from `.env`, never logged.
 - **Files / formats**: none.
 
@@ -137,6 +159,9 @@ which is unchanged.
 5. Start polling: `uv run python -m rag.telegram`. In a test bot chat send `/link <code>`, then
    "What is our leave policy?". Expect a cited plain-text answer.
 6. Send `/logout`, then a question → "link first" reply, and no `/chat` call in the API log.
+6a. Link again, wait more than 15 minutes (or set `JWT_TTL_MINUTES=1`), ask → an answer, and the API
+   log shows one `POST /auth/telegram/refresh`. With `TELEGRAM_LINK_HOURS=1`, ask after an hour →
+   "link first".
 7. Refuse real data: `DATA_MODE=real uv run python -m rag.telegram` → exits with the policy error.
 8. Webhook (prod shape): `uv run uvicorn rag.telegram.webhook:app --port 8090`, then
    `uv run python -m rag.telegram set-webhook --url https://<host>/telegram/webhook`. A request with

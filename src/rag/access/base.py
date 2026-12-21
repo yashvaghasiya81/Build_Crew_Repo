@@ -36,6 +36,17 @@ class IssuedToken:
 
 
 @dataclass(frozen=True)
+class TelegramGrant:
+    """What a redeemed link code gives the bot (spec 006 FR-005, FR-019): a normal access token
+    and a link token that renews it until the link ends."""
+
+    access_token: str
+    expires_in: int  # seconds
+    link_token: str
+    link_expires_in: int  # seconds, counted from the redeem
+
+
+@dataclass(frozen=True)
 class VerifiedToken:
     """What a valid token proves: who (`sub`) and which token (`jti`), nothing more."""
 
@@ -81,3 +92,16 @@ class LinkCodeStore(Protocol):
     def take(self, key: str) -> uuid.UUID | None:
         """Return the user id and delete the code in one atomic step; None if missing or expired."""
         ...
+
+
+class BotLinkStore(Protocol):
+    """Live Telegram links (spec 006 FR-019). Keys are keyed hashes of link tokens. The expiry is
+    set once in `put` and never extended."""
+
+    def put(self, key: str, user_id: uuid.UUID, ttl_seconds: int) -> None: ...
+
+    def get(self, key: str) -> uuid.UUID | None:
+        """The user id, or None if missing, expired or deleted."""
+        ...
+
+    def delete(self, key: str) -> None: ...
