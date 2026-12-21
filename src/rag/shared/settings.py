@@ -44,6 +44,14 @@ class Settings(BaseSettings):
     telegram_link_hours: int = Field(default=24, gt=0, le=24)
     # Where the Telegram bot reaches the API (the bot calls /chat over HTTP).
     api_base_url: str = "http://localhost:8000"
+    # Single sign-on (spec 016). Password sign-in stays on for dev, tests and evals; production
+    # sets AUTH_PASSWORD_LOGIN=false so only SSO is offered.
+    auth_password_login: bool = True
+    oidc_client_id: str = "build-crew"
+    # The bundled Keycloak as browsers see it (the issuer prefix) and as the API reaches it
+    # inside Docker (for the signing keys).
+    keycloak_public_url: str = "https://192.168.1.11/kc"
+    keycloak_internal_url: str = "http://keycloak:8080/kc"
 
 
 @lru_cache

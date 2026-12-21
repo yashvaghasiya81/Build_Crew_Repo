@@ -2,22 +2,61 @@
 // form on the left of a white card, a rounded indigo panel on the right.
 
 import { FormEvent, useEffect, useRef, useState } from "react";
-import { LoginRefused, login } from "./api";
+import { AuthConfig, LoginRefused, SSO_ORIGIN, authConfig, login } from "./api";
 import { PRODUCT_NAME, TEXT, sourceLabel } from "./brand";
 import { EyeIcon, LogoMark } from "./icons";
+import { SSO_TEXT, signInWithSso, validCompany } from "./sso";
+
+// The company slug is not a secret; remembering it saves typing. Tokens are never stored.
+const COMPANY_KEY = "build-crew-company";
+
+function rememberedCompany(): string {
+  try {
+    return localStorage.getItem(COMPANY_KEY) ?? "cubegle";
+  } catch {
+    return "cubegle";
+  }
+}
 
 export function Login(props: { notice: string | null; onLogin: (token: string, email: string) => void }) {
+  const [company, setCompany] = useState(rememberedCompany);
+  const [config, setConfig] = useState<AuthConfig>({ password_login: true, sso: true });
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [showPassword, setShowPassword] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  const [waiting, setWaiting] = useState(false);
   const errorRef = useRef<HTMLParagraphElement>(null);
   const emailRef = useRef<HTMLInputElement>(null);
 
   useEffect(() => {
     emailRef.current?.focus();
+    authConfig().then(setConfig);
   }, []);
+
+  const companyOk = validCompany(company);
+
+  const sso = () => {
+    if (busy || !companyOk) return;
+    const slug = company.trim().toLowerCase();
+    try {
+      localStorage.setItem(COMPANY_KEY, slug);
+    } catch {
+      // storage off: nothing to remember
+    }
+    setBusy(true);
+    setError(null);
+    setWaiting(true);
+    // Opened inside the click handler, so the browser allows the popup.
+    signInWithSso(slug, SSO_ORIGIN)
+      .then(({ token, email: who }) => props.onLogin(token, who))
+      .catch((err: Error) => setError(err.message))
+      .finally(() => {
+        setBusy(false);
+        setWaiting(false);
+      });
+  };
   useEffect(() => {
     if (error) errorRef.current?.focus(); // FR-009: focus moves to the message
   }, [error]);
@@ -28,7 +67,8 @@ export function Login(props: { notice: string | null; onLogin: (token: string, e
     setBusy(true);
     setError(null);
     try {
-      props.onLogin(await login(email.trim(), password), email.trim());
+      const tenant = companyOk ? company.trim().toLowerCase() : undefined;
+      props.onLogin(await login(email.trim(), password, tenant), email.trim());
     } catch (err) {
       setError(err instanceof LoginRefused ? TEXT.loginRefused : TEXT.unreachable);
       setPassword(""); // keep the email, clear the password
@@ -53,6 +93,24 @@ export function Login(props: { notice: string | null; onLogin: (token: string, e
             <p className="login-hint">{TEXT.signInHint}</p>
 
             <label className="field">
+              <span>{SSO_TEXT.company}</span>
+              <input type="text" name="company" value={company} required autoComplete="organization"
+                     spellCheck={false} aria-describedby="company-hint"
+                     onChange={(e) => setCompany(e.target.value)} />
+              <small id="company-hint" className="field-hint">{SSO_TEXT.companyHint}</small>
+            </label>
+
+            {config.sso && (
+              <button type="button" className="primary-button" disabled={busy || !companyOk}
+                      aria-busy={waiting} onClick={sso}>
+                {waiting ? SSO_TEXT.waiting : SSO_TEXT.signInSso}
+              </button>
+            )}
+
+            {config.password_login && config.sso && <p className="divider"><span>{SSO_TEXT.or}</span></p>}
+
+            {config.password_login && <>
+            <label className="field">
               <span>{TEXT.email}</span>
               <input ref={emailRef} type="email" name="email" value={email} required
                      autoComplete="username" inputMode="email" spellCheck={false}
@@ -76,6 +134,8 @@ export function Login(props: { notice: string | null; onLogin: (token: string, e
               </span>
             </label>
 
+            </>}
+
             {message && (
               <p id="login-message" ref={errorRef} tabIndex={-1} role="alert"
                  className={error ? "form-message error" : "form-message"}>
@@ -83,12 +143,18 @@ export function Login(props: { notice: string | null; onLogin: (token: string, e
               </p>
             )}
 
-            <button type="submit" className="primary-button" disabled={busy} aria-busy={busy}>
-              {busy ? TEXT.signingIn : TEXT.signIn}
-            </button>
+            {config.password_login && (
+              <button type="submit" className={config.sso ? "secondary-button" : "primary-button"}
+                      disabled={busy} aria-busy={busy && !waiting}>
+                {busy && !waiting ? TEXT.signingIn : TEXT.signIn}
+              </button>
+            )}
           </form>
 
-          <footer className="login-footer">© 2026 {PRODUCT_NAME}</footer>
+          <footer className="login-footer">
+            © 2026 {PRODUCT_NAME} · <a href="/legal/terms-of-service.html">Terms</a> ·{" "}
+            <a href="/legal/privacy-policy.html">Privacy</a>
+          </footer>
         </section>
 
         <aside className="login-panel" aria-label={`About ${PRODUCT_NAME}`}>

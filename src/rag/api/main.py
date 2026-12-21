@@ -28,6 +28,7 @@ from rag.access import (
     AccessService,
     AuthError,
     LocalJWTProvider,
+    OidcVerifier,
     RedisBotLinkStore,
     RedisLinkCodeStore,
     RedisRevocationStore,
@@ -79,10 +80,28 @@ class LoginRequest(BaseModel):
     tenant: str | None = None
 
 
+class OidcExchangeRequest(BaseModel):
+    """The sign-in page sends the ID token, the tenant it signed in for and its nonce. Nothing
+    else is read (spec 016 FR-003)."""
+
+    id_token: StrictStr
+    tenant: StrictStr
+    nonce: StrictStr
+
+
+class AuthConfigResponse(BaseModel):
+    password_login: bool
+    sso: bool
+
+
 class TokenResponse(BaseModel):
     access_token: str
     token_type: str = "bearer"
     expires_in: int
+
+
+class OidcTokenResponse(TokenResponse):
+    email: str
 
 
 class LinkCodeResponse(BaseModel):
@@ -264,6 +283,9 @@ def _build_access_service() -> AccessService:
         link_key=settings.jwt_secret.get_secret_value().encode("utf-8"),
         bot_links=RedisBotLinkStore.from_url(settings.redis_url),
         bot_link_ttl_seconds=settings.telegram_link_hours * 3600,
+        oidc=OidcVerifier(
+            settings.oidc_client_id, settings.keycloak_public_url, settings.keycloak_internal_url
+        ),
     )
 
 
@@ -311,6 +333,7 @@ def create_app(
     bot_username: str | None = None,
     rate_limiter: RateLimiter | None = None,
     history: ChatHistory | None = None,
+    password_login: bool | None = None,
 ) -> FastAPI:
     app_tracing.setup()  # off unless APP_TRACING=1; never stops the app
 
@@ -346,6 +369,7 @@ def create_app(
     app.state.bot_secret = bot_secret
     app.state.bot_username = bot_username
     limit = max_question_chars or load_max_question_chars(get_settings_rag_config())
+    allow_password = _password_login() if password_login is None else password_login
 
     @app.exception_handler(RequestValidationError)
     async def validation_error(request: Request, exc: RequestValidationError) -> Response:
@@ -361,8 +385,37 @@ def create_app(
     def healthz() -> dict[str, str]:
         return {"status": "ok"}
 
+    @app.get("/auth/config")
+    def auth_config(service: Service) -> AuthConfigResponse:
+        return AuthConfigResponse(password_login=allow_password, sso=service.oidc is not None)
+
+    @app.get("/auth/sso/config")
+    def sso_config(tenant: str, service: Service, origin: str | None = None) -> dict[str, object]:
+        config = service.sso_config(tenant, origin.rstrip("/") if origin else None)
+        if config is None:
+            raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Unknown company")
+        return config
+
+    @app.post("/auth/oidc/exchange")
+    def oidc_exchange(body: OidcExchangeRequest, service: Service) -> OidcTokenResponse:
+        # Every failure (issuer, signature, audience, expiry, nonce, unknown user or tenant) is
+        # the same 401 (spec 016 FR-004). The ID token is never logged or stored.
+        if len(body.id_token) > 16384 or len(body.nonce) > 200 or len(body.tenant) > 40:
+            raise _UNAUTHORIZED
+        try:
+            issued, email = service.oidc_login(body.id_token, body.tenant, body.nonce)
+        except AuthError:
+            raise _UNAUTHORIZED from None
+        return OidcTokenResponse(
+            access_token=issued.access_token, expires_in=issued.expires_in, email=email
+        )
+
     @app.post("/auth/login")
     def login(body: LoginRequest, service: Service) -> TokenResponse:
+        if not allow_password:
+            raise HTTPException(
+                status_code=status.HTTP_403_FORBIDDEN, detail="Password sign-in is turned off."
+            )
         try:
             issued = service.login(body.email, body.password, body.tenant)
         except AuthError:
@@ -563,6 +616,13 @@ def _save(
 
 
 DEFAULT_WIDGET_ORIGINS = "http://localhost:5173,http://localhost:5174"
+
+
+def _password_login() -> bool:
+    """`AUTH_PASSWORD_LOGIN` (spec 016 FR-008), default on; read without the full settings."""
+    import os
+
+    return os.environ.get("AUTH_PASSWORD_LOGIN", "true").strip().lower() not in ("0", "false", "no")
 
 
 def _widget_origin() -> str:

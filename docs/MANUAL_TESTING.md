@@ -8,7 +8,7 @@ host's running app; teammates only need a browser and Telegram.
 
 ```powershell
 docker compose up -d postgres redis pgadmin phoenix api web telegram gateway goaccess
-curl http://localhost/api/healthz         # {"status":"ok"} (through the gateway, spec 009)
+curl -k https://localhost/api/healthz     # {"status":"ok"} (through the gateway, spec 009; https since spec 016)
 ```
 
 | What | URL |
@@ -124,3 +124,20 @@ tenant **Acme** (`data/tenants/acme/raw`).
 2. `uv run --env-file .env python scripts/gw_smoke.py` → every line `ok`.
 3. By hand: Erin asks "What is our leave policy?" → 18 days (Acme); asks about the sales commission plan →
    "I couldn't find an answer…" (that document is Cubegle's). Alice still gets 20 days.
+
+## Single sign-on and HTTPS (spec 016)
+
+The gateway now serves **https://<host>/** (self-signed dev certificate: accept the browser warning once);
+http on :80 redirects there. CubexHR stays on http://<host>:5174.
+
+1. First time only: `.\scripts\make_dev_cert.ps1` (or `sh scripts/make_dev_cert.sh`), then
+   `docker compose up -d keycloak-db-init keycloak gateway api web`.
+   If your LAN IP is not 192.168.1.11, set `PUBLIC_URL=https://<your-ip>` in `.env`, add the IP to the cert
+   (`-Ip <your-ip>`) and to `redirectUris` in `keycloak/realms/*.json` (or in the Keycloak admin console).
+2. Browser: `https://<host>/` → Company `cubegle` → **Sign in with SSO** → alice@example.com / `changeme` →
+   the window closes and the chat opens. Company `acme` → erin@acme.example / `changeme`.
+3. Without a browser: `uv run python scripts/sso_smoke.py --insecure` (runs the same PKCE flow; needs
+   `PUBLIC_URL=https://localhost` for Keycloak, since the script talks to https://localhost).
+4. Password sign-in is still on (`AUTH_PASSWORD_LOGIN=true`, the default). Set it to `false` in `.env` for a
+   customer deployment; the password form then disappears.
+5. Keycloak admin console: `https://<host>/kc/admin/` (admin / `KEYCLOAK_ADMIN_PASSWORD`, default `changeme`).

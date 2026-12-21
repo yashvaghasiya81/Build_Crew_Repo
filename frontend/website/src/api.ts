@@ -43,10 +43,10 @@ function post(path: string, body: unknown, token?: string): Promise<Response> {
   return request("POST", path, body, token);
 }
 
-export async function login(email: string, password: string): Promise<string> {
+export async function login(email: string, password: string, tenant?: string): Promise<string> {
   let res: Response;
   try {
-    res = await post("/auth/login", { email, password });
+    res = await post("/auth/login", tenant ? { email, password, tenant } : { email, password });
   } catch (err) {
     if (err instanceof Unauthorized) throw new LoginRefused();
     throw new ServiceUnavailable(); // network failure, CORS refusal, server down
@@ -55,6 +55,22 @@ export async function login(email: string, password: string): Promise<string> {
   if (!res.ok) throw new LoginRefused();
   const data: { access_token: string } = await res.json();
   return data.access_token;
+}
+
+/** Where the SSO sign-in page lives: the gateway origin the API is served from (spec 016). */
+export const SSO_ORIGIN: string = new URL(API_URL, window.location.href).origin;
+
+export type AuthConfig = { password_login: boolean; sso: boolean };
+
+/** Which sign-in methods are on. If the API can't say, offer both (the server still decides). */
+export async function authConfig(): Promise<AuthConfig> {
+  try {
+    const res = await request("GET", "/auth/config");
+    if (res.ok) return res.json();
+  } catch {
+    // fall through
+  }
+  return { password_login: true, sso: true };
 }
 
 export async function logout(token: string): Promise<void> {

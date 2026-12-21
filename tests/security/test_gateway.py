@@ -27,8 +27,9 @@ FORWARDING_HEADERS = {
 }
 
 
-# The gateway's only ports open to other machines: the website and CubexHR (FR-013).
-PUBLIC_ENTRANCES = {"80:80", "5174:5174"}
+# The gateway's only ports open to other machines: the website and CubexHR (FR-013), and HTTPS
+# (spec 016 FR-010; port 80 now only redirects there).
+PUBLIC_ENTRANCES = {"80:80", "443:443", "5174:5174"}
 
 
 def _directives(conf: str) -> list[str]:

@@ -1,6 +1,6 @@
 """Live smoke test through the gateway (specs 009, 015-018). Dev-only, synthetic users.
 
-    uv run --env-file .env python scripts/gw_smoke.py [--base https://localhost/api] [--insecure]
+    uv run --env-file .env python scripts/gw_smoke.py --insecure   (self-signed dev certificate)
 
 Signs in with the synthetic password (SYNTHETIC_USER_PASSWORD, default "changeme") and asks the
 demo questions of both tenants. Prints one line per check and exits 1 if any check fails. Never
@@ -74,7 +74,7 @@ CHECKS: list[tuple[str, str, str | None, str, str, str | None]] = [
 
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser()
-    parser.add_argument("--base", default="http://localhost/api")
+    parser.add_argument("--base", default="https://localhost/api")
     parser.add_argument("--insecure", action="store_true", help="accept a self-signed cert")
     args = parser.parse_args(argv)
     context = None

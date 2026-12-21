@@ -53,8 +53,12 @@ services:
       OPENINFERENCE_HIDE_INPUTS: "true"
       OPENINFERENCE_HIDE_OUTPUTS: "true"
       ADK_CAPTURE_MESSAGE_CONTENT_IN_SPANS: "false"
+      # Single sign-on (spec 016): the issuer prefix browsers see, and Keycloak inside Docker
+      # (signing keys are fetched there, never over the self-signed public name).
+      KEYCLOAK_PUBLIC_URL: ${PUBLIC_URL:-https://192.168.1.11}/kc
+      KEYCLOAK_INTERNAL_URL: http://keycloak:8080/kc
     # No published port (spec 009 Phase 2): the gateway reaches it as api:8000 inside Docker,
-    # and the host uses http://localhost/api. This also leaves host port 8000 free for a local
+    # and the host uses https://localhost/api. This also leaves host port 8000 free for a local
     # `uv run uvicorn ... --port 8000` dev server.
     depends_on:
       - postgres
@@ -66,6 +70,52 @@ services:
   # No worker service: the scheduled sync needs the rag_ingest credentials, which no compose
   # service may hold (spec 002 FR-066). Run it on the host instead:
   #   uv run arq rag.ingestion.worker.WorkerSettings
+
+  # Keycloak's own database and role in our Postgres (spec 016). Runs once and exits; safe to re-run.
+  keycloak-db-init:
+    image: pgvector/pgvector:pg16
+    environment:
+      PGPASSWORD: ${POSTGRES_PASSWORD:-changeme}
+      KC_DB_PASSWORD: ${KEYCLOAK_DB_PASSWORD:-changeme}
+    entrypoint: ["sh", "-c"]
+    command:
+      - |
+        until pg_isready -h postgres -U rag_owner -q; do sleep 1; done
+        psql -h postgres -U rag_owner -d postgres -v ON_ERROR_STOP=1 -v pw="$$KC_DB_PASSWORD" <<'SQL'
+        SELECT format('CREATE ROLE keycloak LOGIN PASSWORD %L', :'pw')
+          WHERE NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'keycloak') \gexec
+        SELECT 'CREATE DATABASE keycloak OWNER keycloak'
+          WHERE NOT EXISTS (SELECT 1 FROM pg_database WHERE datname = 'keycloak') \gexec
+        SQL
+    depends_on:
+      - postgres
+    restart: "no"
+
+  # Single sign-on (spec 016): free Keycloak, one realm per tenant (keycloak/realms/*.json, imported
+  # on first start). Reached only through the gateway at https://<host>/kc/ (no published port).
+  # Admin console: https://<host>/kc/admin/ (admin / KEYCLOAK_ADMIN_PASSWORD).
+  keycloak:
+    image: quay.io/keycloak/keycloak:26.0
+    command: ["start-dev", "--import-realm"]
+    environment:
+      KC_DB: postgres
+      KC_DB_URL: jdbc:postgresql://postgres:5432/keycloak
+      KC_DB_USERNAME: keycloak
+      KC_DB_PASSWORD: ${KEYCLOAK_DB_PASSWORD:-changeme}
+      KC_HTTP_RELATIVE_PATH: /kc
+      KC_HOSTNAME: ${PUBLIC_URL:-https://192.168.1.11}/kc
+      KC_HOSTNAME_BACKCHANNEL_DYNAMIC: "true"
+      KC_PROXY_HEADERS: xforwarded
+      KC_HTTP_ENABLED: "true"
+      KC_HEALTH_ENABLED: "true"
+      KC_BOOTSTRAP_ADMIN_USERNAME: admin
+      KC_BOOTSTRAP_ADMIN_PASSWORD: ${KEYCLOAK_ADMIN_PASSWORD:-changeme}
+    volumes:
+      - ./keycloak/realms:/opt/keycloak/data/import:ro
+    depends_on:
+      keycloak-db-init:
+        condition: service_completed_successfully
+    restart: unless-stopped
 
   # Telegram channel (spec 006). Dev: long polling, no public URL needed.
   telegram:
@@ -142,17 +192,22 @@ services:
       - ./frontend/widget/src:/app/src
 
   # API gateway (spec 009): the one entry point. / -> web, /api/ -> api (prefix removed),
-  # /telegram/webhook -> telegram-webhook. Open http://<host-ip>/ in the browser.
+  # /kc/ -> keycloak, /sso/ the sign-in window, /telegram/webhook -> telegram-webhook.
+  # Open https://<host-ip>/ (spec 016: http on :80 redirects there). Make the dev certificate first:
+  # scripts/make_dev_cert.ps1.
   gateway:
     image: nginx:alpine
     ports:
       - "80:80"
+      - "443:443"
       # CubexHR + its chatbot (spec 009 FR-013): http://<host-ip>:5174
       - "5174:5174"
       # GoAccess dashboard page, host PC only (spec 009 FR-012): http://localhost:7880
       - "127.0.0.1:7880:8081"
     volumes:
       - ./nginx/nginx.conf:/etc/nginx/nginx.conf:ro
+      - ./nginx/certs:/etc/nginx/certs:ro
+      - ./frontend/sso:/usr/share/nginx/sso:ro
       - gateway_logs:/var/log/gateway
       - goaccess_report:/usr/share/goaccess:ro
     depends_on:

@@ -10,7 +10,7 @@ import uuid
 
 from sqlalchemy import Engine, text
 
-from rag.access.base import UserRecord
+from rag.access.base import TenantInfo, UserRecord
 from rag.access.memory_store import normalize_email
 from rag.shared import CUBEGLE_TENANT_ID
 
@@ -56,6 +56,46 @@ class SqlUserGroupStore:
                 text("SELECT id FROM tenants WHERE slug = :slug"), {"slug": slug}
             ).scalar_one_or_none()
         return found if isinstance(found, uuid.UUID) else None
+
+    def get_tenant(self, slug: str) -> TenantInfo | None:
+        with self._engine.connect() as conn:
+            row = conn.execute(
+                text(
+                    "SELECT id, slug, name, status, oidc_issuer, widget_key, allowed_origins, "
+                    "widget_title, widget_color FROM tenants WHERE slug = :slug"
+                ),
+                {"slug": slug},
+            ).one_or_none()
+        if row is None:
+            return None
+        return TenantInfo(
+            row.id,
+            row.slug,
+            row.name,
+            row.status,
+            row.oidc_issuer,
+            row.widget_key,
+            tuple(row.allowed_origins or ()),
+            row.widget_title,
+            row.widget_color,
+        )
+
+    def get_user_by_subject(self, tenant_id: uuid.UUID, subject: str) -> UserRecord | None:
+        return self._one_user(
+            "u.tenant_id = :tid AND u.oidc_subject = :sub", {"tid": tenant_id, "sub": subject}
+        )
+
+    def link_subject(self, user_id: uuid.UUID, subject: str) -> bool:
+        # rag_app may update only this column (migration 0010), and only a NULL one is written.
+        with self._engine.begin() as conn:
+            updated = conn.execute(
+                text(
+                    "UPDATE users SET oidc_subject = :sub "
+                    "WHERE id = :id AND oidc_subject IS NULL RETURNING id"
+                ),
+                {"sub": subject, "id": user_id},
+            ).first()
+        return updated is not None
 
     def get_groups(self, user_id: uuid.UUID) -> frozenset[uuid.UUID]:
         with self._engine.connect() as conn:

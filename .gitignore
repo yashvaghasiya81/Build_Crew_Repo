@@ -39,3 +39,4 @@ keys/
 evals/results/
 backups/
 data/tenants/
+nginx/certs/

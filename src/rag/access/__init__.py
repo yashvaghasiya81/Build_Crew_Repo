@@ -6,8 +6,10 @@ from rag.access.base import (
     BotLinkStore,
     IssuedToken,
     LinkCodeStore,
+    OidcIdentity,
     RevocationStore,
     TelegramGrant,
+    TenantInfo,
     User,
     UserGroupStore,
     UserRecord,
@@ -21,6 +23,7 @@ from rag.access.memory_store import (
     InMemoryRevocationStore,
     InMemoryUserGroupStore,
 )
+from rag.access.oidc import OidcVerifier
 from rag.access.passwords import hash_password, verify_password
 from rag.access.redis_link_codes import RedisBotLinkStore, RedisLinkCodeStore
 from rag.access.redis_revocation import RedisRevocationStore
@@ -41,12 +44,15 @@ __all__ = [
     "IssuedToken",
     "LinkCodeStore",
     "LocalJWTProvider",
+    "OidcIdentity",
+    "OidcVerifier",
     "RedisBotLinkStore",
     "RedisLinkCodeStore",
     "RedisRevocationStore",
     "RevocationStore",
     "SqlUserGroupStore",
     "TelegramGrant",
+    "TenantInfo",
     "User",
     "UserGroupStore",
     "UserRecord",
