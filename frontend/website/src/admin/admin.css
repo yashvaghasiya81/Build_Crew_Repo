@@ -28,3 +28,8 @@
 .muted { color: var(--c-muted); opacity: 0.8; }
 .danger { color: #b91c1c; }
 .bar { display: inline-block; height: 10px; border-radius: 5px; background: var(--c-primary); }
+.check-list { border: 1px solid rgba(0,0,0,0.15); border-radius: 8px; padding: 4px 10px 8px; margin: 0; background: #fff; min-width: 220px; }
+.check-list legend { font-size: 13px; color: var(--c-muted); padding: 0 4px; }
+.check-list-items { max-height: 140px; overflow-y: auto; display: grid; gap: 2px; }
+.admin-form .check-item { display: flex; align-items: center; gap: 8px; font-size: 14px; color: inherit; cursor: pointer; padding: 3px 2px; }
+.admin-form .check-item input { padding: 0; width: auto; margin: 0; }

@@ -191,6 +191,25 @@ function GroupsTab({ token, users, groups, guard, reload }: Ctx) {
   );
 }
 
+// Tick-box list: pick any number of groups or people without Ctrl+click.
+function CheckList(props: { title: string; items: { id: string; label: string }[]; chosen: string[]; onChange: (ids: string[]) => void }) {
+  const { title, items, chosen, onChange } = props;
+  const toggle = (id: string) => onChange(chosen.includes(id) ? chosen.filter((x) => x !== id) : [...chosen, id]);
+  return (
+    <fieldset className="check-list">
+      <legend>{title}{chosen.length > 0 ? ` (${chosen.length} selected)` : ""}</legend>
+      <div className="check-list-items">
+        {items.map((it) => (
+          <label key={it.id} className="check-item">
+            <input type="checkbox" checked={chosen.includes(it.id)} onChange={() => toggle(it.id)} />
+            <span>{it.label}</span>
+          </label>
+        ))}
+      </div>
+    </fieldset>
+  );
+}
+
 function DocumentsTab({ token, users, groups, guard }: Ctx) {
   const [docs, setDocs] = useState<AdminDocument[]>([]);
   const [file, setFile] = useState<File | null>(null);
@@ -214,6 +233,8 @@ function DocumentsTab({ token, users, groups, guard }: Ctx) {
     if (!file) return;
     if (await guard(() => adminApi.upload(token, file, readersU, readersG), "Uploaded. Processing has started; the status updates by itself.")) {
       setFile(null);
+      setReadersU([]);
+      setReadersG([]);
       (e.target as HTMLFormElement).reset();
       load();
     }
@@ -221,22 +242,13 @@ function DocumentsTab({ token, users, groups, guard }: Ctx) {
   const remove = async (d: AdminDocument) => {
     if (await guard(() => adminApi.deleteDocument(token, d.id), `Deleted ${d.title}.`)) load();
   };
-  const picked = (e: React.ChangeEvent<HTMLSelectElement>) => Array.from(e.target.selectedOptions).map((o) => o.value);
 
   return (
     <section>
       <form className="admin-form wrap" onSubmit={upload}>
         <input type="file" accept=".md,.txt,.pdf,.docx" required onChange={(e) => setFile(e.target.files?.[0] ?? null)} aria-label="File" />
-        <label>Groups
-          <select multiple value={readersG} onChange={(e) => setReadersG(picked(e))}>
-            {groups.map((g) => <option key={g.id} value={g.id}>{g.name}</option>)}
-          </select>
-        </label>
-        <label>People
-          <select multiple value={readersU} onChange={(e) => setReadersU(picked(e))}>
-            {users.map((u) => <option key={u.id} value={u.id}>{u.email}</option>)}
-          </select>
-        </label>
+        <CheckList title="Groups" items={groups.map((g) => ({ id: g.id, label: g.name }))} chosen={readersG} onChange={setReadersG} />
+        <CheckList title="People" items={users.map((u) => ({ id: u.id, label: u.email }))} chosen={readersU} onChange={setReadersU} />
         <button type="submit" className="primary-button">Upload</button>
         <button type="button" className="ghost-button" onClick={() => load()}>Refresh</button>
       </form>
