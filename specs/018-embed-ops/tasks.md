@@ -20,8 +20,8 @@
 
 ## Phase 3: User Story 3 - Legal (P2)
 
-- [ ] T011 [US3] `docs/legal/terms-of-service.md`, `privacy-policy.md`, `data-processing-agreement.md`, `subprocessors.md`; `/legal/` in `nginx/nginx.conf`; footer links in `frontend/website/src/Login.tsx` and `frontend/embed/frame.js`
-- [ ] T012 Docs `docs/MANUAL_TESTING.md`, product brief; mark Implemented; commit and tag `saas-p6`
+- [X] T011 [US3] `docs/legal/terms-of-service.md`, `privacy-policy.md`, `data-processing-agreement.md`, `subprocessors.md`; `/legal/` in `nginx/nginx.conf`; footer links in `frontend/website/src/Login.tsx` and `frontend/embed/frame.js`
+- [X] T012 Docs `docs/MANUAL_TESTING.md`, product brief; mark Implemented; commit and tag `saas-p6`
 
 ## Dependencies
 

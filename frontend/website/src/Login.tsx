@@ -152,8 +152,10 @@ export function Login(props: { notice: string | null; onLogin: (token: string, e
           </form>
 
           <footer className="login-footer">
-            © 2026 {PRODUCT_NAME} · <a href="/legal/terms-of-service.html">Terms</a> ·{" "}
-            <a href="/legal/privacy-policy.html">Privacy</a>
+            © 2026 {PRODUCT_NAME} · <a href="/legal/terms-of-service.md">Terms</a> ·{" "}
+            <a href="/legal/privacy-policy.md">Privacy</a> ·{" "}
+            <a href="/legal/data-processing-agreement.md">DPA</a> ·{" "}
+            <a href="/legal/subprocessors.md">Subprocessors</a>
           </footer>
         </section>
 

@@ -4,7 +4,7 @@
 
 **Created**: 2026-12-21
 
-**Status**: In Progress
+**Status**: Implemented
 
 **Input**: User description: "Part 1: widget.js served by the gateway; customer snippet
 `<script src="https://<host>/widget.js" data-key="<widget_key>">`; GET /widget/config?key= returns title, colour and

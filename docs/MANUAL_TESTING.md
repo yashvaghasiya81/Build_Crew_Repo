@@ -159,3 +159,19 @@ Seeded admins: **alice** (Cubegle) and **erin** (Acme). Everyone else is a membe
 6. As bob: the Admin button is hidden, `/admin` says it's only for admins, and every `/admin/*` call is 403.
    As erin: only Acme people, groups and documents; a Cubegle id gives 404.
 7. Everything at once: `uv run --env-file .env python scripts/admin_smoke.py --insecure`.
+
+## Embeddable widget, backups, monitoring, legal (spec 018)
+
+1. Seed once (`uv run --env-file .env python scripts/gen_synthetic_data.py --force-dev`): it allows
+   `http://localhost:8090` for Cubegle and writes `frontend/embed-demo/index.html` with Cubegle's widget key.
+2. Open `https://localhost` once and accept the dev certificate. Then `http://localhost:8090`: a chat button at the
+   bottom right → **Sign in with SSO** → alice / `changeme` → ask "What is our leave policy?" → cited answer.
+3. `http://localhost:8091` (same page, website not allowed): no button; the browser console shows the widget was
+   refused (403), and opening the frame there is blocked by its `frame-ancestors`.
+4. Backups: `docker compose exec backup sh /backup.sh once` → a new file in `./backups`;
+   `.\scripts\restore.ps1 -Dump backups\<file> -Database restore_check` → counts equal the live ones; then
+   `docker exec build_crew-postgres-1 psql -U rag_owner -d postgres -c "DROP DATABASE restore_check"`.
+5. Health: `docker compose ps` (all healthy), `curl -k https://localhost/api/healthz/deep`. Uptime Kuma:
+   `http://127.0.0.1:3001` (create the admin account on first visit, then add monitors).
+6. Legal drafts: footer links on the sign-in page and in the widget → `/legal/*.md`.
+7. Going to a real domain: `docs/DEPLOY.md`.
