@@ -107,3 +107,20 @@ Website (`http://<host-ip>/`) and CubexHR chatbot (`http://<host-ip>:5174`, hist
 3. Search a word from an answer; **⋯** → Pin (moves to Pinned), Rename, Delete.
 4. Sign in as another user: none of the first user's chats are listed.
 5. Ask in Telegram: that chat never appears in Recent chats (Telegram has no history).
+
+## Multi-tenancy (spec 015)
+
+Two tenants share one deployment: **Cubegle** (the users above, `data/raw`) and the synthetic demo
+tenant **Acme** (`data/tenants/acme/raw`).
+
+| Acme user | Groups | Password |
+|---|---|---|
+| erin@acme.example | Support | `changeme` |
+| frank@acme.example | Engineering | `changeme` |
+| grace@acme.example | Support, Engineering | `changeme` |
+
+1. `uv run --env-file .env python scripts/gen_synthetic_data.py --force-dev`, then
+   `uv run python -m rag.ingestion sync` (Cubegle) and `uv run python -m rag.ingestion sync --tenant acme`.
+2. `uv run --env-file .env python scripts/gw_smoke.py` → every line `ok`.
+3. By hand: Erin asks "What is our leave policy?" → 18 days (Acme); asks about the sales commission plan →
+   "I couldn't find an answer…" (that document is Cubegle's). Alice still gets 20 days.

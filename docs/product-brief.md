@@ -86,12 +86,13 @@ imported by any module, so ingestion, retrieval and cache all use the same embed
 | `006-telegram-integration` | `telegram/` channel adapter (link-code login, direct-message Q&A through `POST /chat`, polling in dev, webhook in prod); `access/` link codes and `POST /auth/telegram/redeem` | a link code works once and expires; redeem needs the bot secret; an unlinked chat never reaches `/chat`; no access and no data reply identically; bot logs hold no question or answer text. **Synthetic data only**: the bot refuses to start with `DATA_MODE=real` (replies pass through Telegram's servers) | ⬜ |
 | `008-cloud-connectors` | `ingestion/connectors/` (Google Drive and OneDrive for Business, read-only); sharing settings become the document ACL; DOCX/PPTX/XLSX/HTML parsers; scanned-PDF OCR via local tesseract; `.env.ingest` credentials; `sync --source` | unknown or unresolvable sharing fails the file closed; a source outage keeps its documents; one source's sync never touches another's documents; secrets absent from API, config and logs | ✅ Implemented |
 | `009-api-gateway` | `nginx/nginx.conf` + `gateway` compose service: one entry point on :80 (`/` widget, `/api/` API, `/telegram/webhook`); per-IP limit, body cap, timeouts, security headers; backend ports bound to the host only | the gateway adds no identity header and leaves `Authorization` untouched; old ports unreachable from other PCs; the smoke questions give the same outcomes through the gateway | ✅ Implemented |
+| `015-multi-tenancy` | `tenants` table, `tenant_id` on every data table, tenant-checking RLS + app filters, tenant in the cache key, `sync --tenant`, demo tenant Acme | an Acme user never reaches Cubegle chunks, SQL rows, catalog, cache or history, under either layer alone | ✅ Implemented |
 | `007-event-ingestion` | Production ingestion: storage events → queue (arq) → per-document workers + nightly reconciliation; S3/SharePoint/Drive connectors. Design: `docs/event-ingestion.md` | a changed file is searchable within N s; duplicate/out-of-order events are harmless; a lost event is fixed by reconciliation | ⬜ Future |
 
 Open items for the specs that need them: model ids in `configs/models.yaml` are still `TBD`
 (needed by 003); the `changeme` passwords and Redis without auth are hackathon-only.
 
-**After the demo**: Google Drive connector (service account, Drive permissions → ACL), Ollama for intent, S3/OneDrive, OCR + vision, portal `ExternalJWTProvider`, multi-tenant, Langfuse.
+**After the demo**: Google Drive connector (service account, Drive permissions → ACL), Ollama for intent, S3/OneDrive, OCR + vision, portal `ExternalJWTProvider`, Langfuse. Multi-tenancy is built in spec 015 (tenant from the user's DB row; app filter AND RLS check the tenant).
 
 ## Demo acceptance (end to end, after 005)
 - `docker compose up` → `uv run python scripts/gen_synthetic_data.py` → ingest → log in as 2 users in the widget and ask:

@@ -1,7 +1,9 @@
-"""UserGroupStore backed by the `users`, `groups` and `user_groups` tables.
+"""UserGroupStore backed by the `users`, `groups`, `user_groups` and `tenants` tables.
 
 Every call runs a fresh query, so a group change in the database is seen on the very next
-request. `rag_app` has SELECT on these three tables (migration 0001); they have no RLS.
+request. `rag_app` has SELECT on these tables (migrations 0001, 0009); they have no RLS, so a
+user can be found before anyone is signed in. The user's tenant and its status come from the
+same row on every request (spec 015 FR-003, FR-004); an email is looked up within one tenant.
 """
 
 import uuid
@@ -10,8 +12,13 @@ from sqlalchemy import Engine, text
 
 from rag.access.base import UserRecord
 from rag.access.memory_store import normalize_email
+from rag.shared import CUBEGLE_TENANT_ID
 
-_USER_COLS = "id, email, password_hash, acl_version"
+_USER_SELECT = (
+    "SELECT u.id, u.email, u.password_hash, u.acl_version, u.tenant_id, "
+    "t.status = 'active' AS tenant_active "
+    "FROM users u JOIN tenants t ON t.id = u.tenant_id"
+)
 
 
 class SqlUserGroupStore:
@@ -20,18 +27,35 @@ class SqlUserGroupStore:
 
     def _one_user(self, where: str, params: dict[str, object]) -> UserRecord | None:
         with self._engine.connect() as conn:
-            row = conn.execute(
-                text(f"SELECT {_USER_COLS} FROM users WHERE {where}"), params
-            ).one_or_none()
+            row = conn.execute(text(f"{_USER_SELECT} WHERE {where}"), params).one_or_none()
         if row is None:
             return None
-        return UserRecord(row.id, row.email, row.password_hash, row.acl_version)
+        return UserRecord(
+            row.id,
+            row.email,
+            row.password_hash,
+            row.acl_version,
+            row.tenant_id,
+            bool(row.tenant_active),
+        )
 
     def get_user(self, user_id: uuid.UUID) -> UserRecord | None:
-        return self._one_user("id = :id", {"id": user_id})
+        return self._one_user("u.id = :id", {"id": user_id})
 
-    def get_user_by_email(self, email: str) -> UserRecord | None:
-        return self._one_user("lower(email) = :email", {"email": normalize_email(email)})
+    def get_user_by_email(
+        self, email: str, tenant_id: uuid.UUID = CUBEGLE_TENANT_ID
+    ) -> UserRecord | None:
+        return self._one_user(
+            "lower(u.email) = :email AND u.tenant_id = :tid",
+            {"email": normalize_email(email), "tid": tenant_id},
+        )
+
+    def tenant_id_for_slug(self, slug: str) -> uuid.UUID | None:
+        with self._engine.connect() as conn:
+            found = conn.execute(
+                text("SELECT id FROM tenants WHERE slug = :slug"), {"slug": slug}
+            ).scalar_one_or_none()
+        return found if isinstance(found, uuid.UUID) else None
 
     def get_groups(self, user_id: uuid.UUID) -> frozenset[uuid.UUID]:
         with self._engine.connect() as conn:

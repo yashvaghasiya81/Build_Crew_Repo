@@ -20,6 +20,7 @@ from rag.shared.llm import (
 from rag.shared.logging import configure_logging, get_logger
 from rag.shared.rate_limit import RateLimitConfig, RateLimited, RateLimiter
 from rag.shared.settings import DataMode, Settings, get_settings
+from rag.shared.tenancy import CUBEGLE_SLUG, CUBEGLE_TENANT_ID, is_valid_slug
 from rag.shared.titles import PRIVATE_NOTE_NAME, is_private_note, readable_title
 from rag.shared.types import (
     AnswerDraft,
@@ -41,6 +42,8 @@ from rag.shared.types import (
 from rag.shared.usage import TokenMeter, metering, record_tokens
 
 __all__ = [
+    "CUBEGLE_SLUG",
+    "CUBEGLE_TENANT_ID",
     "PRIVATE_NOTE_NAME",
     "AdkBackend",
     "AnswerDraft",
@@ -82,6 +85,7 @@ __all__ = [
     "get_logger",
     "get_settings",
     "is_private_note",
+    "is_valid_slug",
     "load_model_routes",
     "load_timeouts",
     "make_engine",

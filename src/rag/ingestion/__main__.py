@@ -1,6 +1,7 @@
 """`python -m rag.ingestion sync`: sync the enabled sources and print each report as JSON.
 
-`--source NAME` syncs only that source. Exit codes: 0 every run completed, 1 a run aborted
+`--source NAME` syncs only that source. `--tenant SLUG` syncs that tenant (spec 015; default
+cubegle, whose sources are unchanged; any other tenant syncs `data/tenants/<slug>/raw`). Exit codes: 0 every run completed, 1 a run aborted
 or failed, 2 refused (another sync holds the lock). On any error only the exception's class
 name is printed: messages and tracebacks can carry document text, notes, canaries or
 credentials (FR-041, spec 008 FR-022).
@@ -19,8 +20,9 @@ def main(argv: list[str] | None = None) -> int:
         parser = argparse.ArgumentParser(prog="python -m rag.ingestion")
         parser.add_argument("command", choices=["sync"])
         parser.add_argument("--source", default=None, help="sync only this source")
+        parser.add_argument("--tenant", default=None, help="tenant slug (default cubegle)")
         args = parser.parse_args(argv)
-        reports = service.run_sync(only=args.source)
+        reports = service.run_sync(only=args.source, tenant=args.tenant)
     except SyncRefused:
         print("SyncRefused", file=sys.stderr)
         return 2

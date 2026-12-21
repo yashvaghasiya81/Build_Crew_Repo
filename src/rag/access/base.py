@@ -4,6 +4,8 @@ import uuid
 from dataclasses import dataclass
 from typing import Protocol
 
+from rag.shared import CUBEGLE_TENANT_ID
+
 
 class AuthError(Exception):
     """Any authentication failure. Callers must not reveal which check failed."""
@@ -17,6 +19,9 @@ class UserRecord:
     email: str
     password_hash: str
     acl_version: int = 0
+    # Spec 015: the user's tenant and whether that tenant is active, from the same DB row.
+    tenant_id: uuid.UUID = CUBEGLE_TENANT_ID
+    tenant_active: bool = True
 
 
 @dataclass(frozen=True)
@@ -27,6 +32,8 @@ class User:
     email: str
     groups: frozenset[uuid.UUID]
     acl_version: int
+    # Spec 015: loaded from the user's DB row on every request, never from a token claim.
+    tenant_id: uuid.UUID = CUBEGLE_TENANT_ID
 
 
 @dataclass(frozen=True)
@@ -60,7 +67,13 @@ class UserGroupStore(Protocol):
 
     def get_user(self, user_id: uuid.UUID) -> UserRecord | None: ...
 
-    def get_user_by_email(self, email: str) -> UserRecord | None: ...
+    def get_user_by_email(
+        self, email: str, tenant_id: uuid.UUID = CUBEGLE_TENANT_ID
+    ) -> UserRecord | None: ...
+
+    def tenant_id_for_slug(self, slug: str) -> uuid.UUID | None:
+        """The id of the tenant with this slug, or None (spec 015)."""
+        ...
 
     def get_groups(self, user_id: uuid.UUID) -> frozenset[uuid.UUID]: ...
 

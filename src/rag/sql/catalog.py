@@ -14,7 +14,12 @@ from rag.shared import CatalogTable
 
 Sessions = Callable[[uuid.UUID], AbstractContextManager[Session]]
 
-_SELECT = text("SELECT table_name, description, columns FROM table_catalog ORDER BY table_name")
+# The user's tenant only, in the query AND by the `table_catalog_tenant_read` RLS policy
+# (spec 015 FR-006).
+_SELECT = text(
+    "SELECT table_name, description, columns FROM table_catalog "
+    "WHERE tenant_id = :tid ORDER BY table_name"
+)
 
 
 def _column_label(column: Any) -> str:
@@ -34,7 +39,7 @@ class PgCatalogSource:
 
     def tables(self, user: User) -> list[CatalogTable]:
         with self._sessions(user.id) as session:
-            rows = session.execute(_SELECT).all()
+            rows = session.execute(_SELECT, {"tid": user.tenant_id}).all()
         return [
             CatalogTable(
                 name=str(name),

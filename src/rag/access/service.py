@@ -11,6 +11,7 @@ from rag.access.base import (
     TelegramGrant,
     User,
     UserGroupStore,
+    UserRecord,
 )
 from rag.access.link_codes import (
     BOT_LINK_TTL_SECONDS,
@@ -21,6 +22,7 @@ from rag.access.link_codes import (
     new_link_token,
 )
 from rag.access.passwords import DUMMY_HASH, verify_password
+from rag.shared import CUBEGLE_SLUG
 
 
 class AccessService:
@@ -40,6 +42,14 @@ class AccessService:
         self._bot_links = bot_links
         self._bot_link_ttl = bot_link_ttl_seconds
 
+    def _active_user(self, user_id: uuid.UUID) -> UserRecord | None:
+        """The user's row, or None if the user is gone or their tenant is not active (spec 015
+        FR-004). Callers turn None into the same AuthError as any other failure."""
+        record = self._store.get_user(user_id)
+        if record is None or not record.tenant_active:
+            return None
+        return record
+
     def create_link_code(self, user_id: uuid.UUID) -> str:
         """A one-time code for the Telegram channel (spec 006 FR-002). Returned once; stored hashed."""
         if self._link_codes is None or self._link_key is None:
@@ -58,7 +68,7 @@ class AccessService:
         if self._link_codes is None or self._link_key is None or self._bot_links is None:
             raise AuthError("link codes are not configured")
         user_id = self._link_codes.take(hash_code(code, self._link_key))
-        if user_id is None or self._store.get_user(user_id) is None:
+        if user_id is None or self._active_user(user_id) is None:
             raise AuthError("invalid link code")
         link_token = new_link_token()
         self._bot_links.put(
@@ -81,7 +91,7 @@ class AccessService:
         user_id = self._bot_links.get(key)
         if user_id is None:
             raise AuthError("invalid link token")
-        if self._store.get_user(user_id) is None:
+        if self._active_user(user_id) is None:
             self._bot_links.delete(key)
             raise AuthError("invalid link token")
         return self._auth.issue(user_id)
@@ -92,11 +102,14 @@ class AccessService:
             raise AuthError("bot links are not configured")
         self._bot_links.delete(hash_link_token(link_token, self._link_key))
 
-    def login(self, email: str, password: str) -> IssuedToken:
-        record = self._store.get_user_by_email(email)
-        # Hash even for unknown emails, so timing does not reveal which emails exist.
-        ok = verify_password(password, record.password_hash if record else DUMMY_HASH)
-        if record is None or not ok:
+    def login(self, email: str, password: str, tenant: str | None = None) -> IssuedToken:
+        """Password sign-in within one tenant (slug; default Cubegle, spec 015 FR-010)."""
+        tenant_id = self._store.tenant_id_for_slug(tenant or CUBEGLE_SLUG)
+        record = self._store.get_user_by_email(email, tenant_id) if tenant_id else None
+        # Hash even for unknown emails or tenants, so timing does not reveal which exist.
+        hashed = record.password_hash if record and record.password_hash else DUMMY_HASH
+        ok = verify_password(password, hashed)
+        if record is None or not ok or not record.password_hash or not record.tenant_active:
             raise AuthError("invalid credentials")
         return self._auth.issue(record.id)
 
@@ -107,7 +120,7 @@ class AccessService:
     def current_user(self, token: str) -> User:
         """Identity from the token's `sub` only; groups loaded from the store every call."""
         verified = self._auth.verify(token)
-        record = self._store.get_user(verified.user_id)
+        record = self._active_user(verified.user_id)
         if record is None:
             raise AuthError("invalid token")
         return User(
@@ -115,4 +128,5 @@ class AccessService:
             email=record.email,
             groups=self._store.get_groups(record.id),
             acl_version=record.acl_version,
+            tenant_id=record.tenant_id,
         )

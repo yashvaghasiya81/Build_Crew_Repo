@@ -14,13 +14,14 @@ canaries (FR-041).
 """
 
 import hashlib
+import uuid
 from collections.abc import Callable, Mapping, Sequence
 from functools import partial
 from pathlib import Path, PurePosixPath
 from typing import Any
 
 import yaml
-from sqlalchemy import create_engine
+from sqlalchemy import create_engine, text
 from sqlalchemy.pool import NullPool
 
 from rag.ingestion.base import (
@@ -52,6 +53,7 @@ from rag.shared.db import normalize_url
 from rag.shared.embeddings import Embedder, get_embedder
 from rag.shared.logging import configure_logging, get_logger
 from rag.shared.settings import REPO_ROOT
+from rag.shared.tenancy import CUBEGLE_SLUG, is_valid_slug
 
 log = get_logger("rag.ingestion")
 
@@ -400,15 +402,38 @@ def _yaml(path: Path) -> dict[str, Any]:
     return loaded
 
 
+TENANTS_ROOT = REPO_ROOT / "data" / "tenants"
+
+
+class UnknownTenant(Exception):
+    """`--tenant` names no tenant (or not a valid slug): the sync stops before writing."""
+
+
+def _tenant_id(engine: Any, slug: str) -> uuid.UUID:
+    if not is_valid_slug(slug):
+        raise UnknownTenant(slug)
+    with engine.connect() as conn:
+        found = conn.execute(
+            text("SELECT id FROM tenants WHERE slug = :s AND status = 'active'"), {"s": slug}
+        ).scalar_one_or_none()
+    if not isinstance(found, uuid.UUID):
+        raise UnknownTenant(slug)
+    return found
+
+
 def run_sync(
-    settings: IngestSettings | None = None, only: str | None = None
+    settings: IngestSettings | None = None, only: str | None = None, tenant: str | None = None
 ) -> dict[str, SyncReport]:
     """Production wiring: one sync per enabled source, in `sources.yaml` order.
 
-    Each source gets its own store (`rag_ingest` connection, scoped to that source) and its
-    own lock. Reads only `IngestSettings`, `SourceCredentials` and the non-secret YAML configs;
-    the shared `Settings` (and with it `JWT_SECRET`) is never loaded in the sync process.
-    `only` syncs one named source.
+    Each source gets its own store (`rag_ingest` connection, scoped to that source and to one
+    tenant) and its own lock. Reads only `IngestSettings`, `SourceCredentials` and the
+    non-secret YAML configs; the shared `Settings` (and with it `JWT_SECRET`) is never loaded in
+    the sync process. `only` syncs one named source.
+
+    `tenant` (spec 015 FR-011): None or `cubegle` syncs Cubegle's sources exactly as before;
+    any other slug syncs that tenant's folder `data/tenants/<slug>/raw` with the local
+    connector only. An unknown slug raises `UnknownTenant` before anything is written.
     """
     settings = settings or IngestSettings()  # type: ignore[call-arg]
     configure_logging()
@@ -423,14 +448,21 @@ def run_sync(
     )
     reports: dict[str, SyncReport] = {}
     try:
-        for name in sources.enabled():
+        slug = tenant or CUBEGLE_SLUG
+        tenant_id = _tenant_id(engine, slug)
+        names = sources.enabled() if slug == CUBEGLE_SLUG else ["local"]
+        for name in names:
             if only is not None and name != only:
                 continue
-            connector = build(name, sources, creds)
+            if slug == CUBEGLE_SLUG:
+                connector = build(name, sources, creds)
+            else:
+                root = TENANTS_ROOT / slug / "raw"
+                connector = LocalConnector(root, sources.connectors.local.manifest)
             with engine.connect() as conn:
                 reports[name] = sync(
                     connector,
-                    SqlIngestionStore(conn, source=connector.source),
+                    SqlIngestionStore(conn, source=connector.source, tenant_id=tenant_id),
                     get_embedder(),
                     chunk_size=int(chunking["size"]),
                     overlap=int(chunking["overlap"]),

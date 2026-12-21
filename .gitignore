@@ -37,3 +37,5 @@ keys/
 
 # Eval runs and the judge cache (spec 005): synthetic results, never committed.
 evals/results/
+backups/
+data/tenants/

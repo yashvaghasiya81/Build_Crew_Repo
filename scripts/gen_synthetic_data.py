@@ -14,6 +14,10 @@ Database (FR-001, FR-002, FR-010, FR-036, FR-062, FR-067): users and groups are 
 the owner URL (`MIGRATION_DATABASE_URL`); memberships change under the sync's advisory lock and
 bump `acl_version` only for users whose membership actually changed.
 
+Spec 015 adds a second, fully synthetic tenant, Acme (`ACME_*` below): its files go to
+data/tenants/acme/raw, its canaries to data/processed/canaries-acme.json, and its users and groups
+are seeded with Acme's tenant id. Cubegle's files and rows are exactly as before.
+
 Everything is deterministic: re-running changes nothing.
 """
 
@@ -40,6 +44,10 @@ from rag.ingestion.base import SYNC_LOCK_KEY
 REPO_ROOT = Path(__file__).resolve().parents[1]
 DEFAULT_ROOT = REPO_ROOT / "data" / "raw"
 REGISTER = REPO_ROOT / "data" / "processed" / "canaries.json"
+CUBEGLE_TENANT = "00000000-0000-0000-0000-000000000001"
+ACME_TENANT = "00000000-0000-0000-0000-000000000002"
+ACME_ROOT = REPO_ROOT / "data" / "tenants" / "acme" / "raw"
+ACME_REGISTER = REPO_ROOT / "data" / "processed" / "canaries-acme.json"
 MANIFEST = "_access.yaml"
 CANARY_SALT = "build-crew-synthetic-v1"
 FIXED_DATE = datetime(2026, 1, 1, tzinfo=UTC)
@@ -53,7 +61,9 @@ USERS: tuple[tuple[str, str, tuple[str, ...]], ...] = (
     ("dave", "dave@example.com", ()),
 )
 GROUPS = ("HR", "Sales", "IT", "Finance")
-SYNTHETIC_EMAILS = frozenset(email for _, email, _ in USERS)
+SYNTHETIC_EMAILS = frozenset(email for _, email, _ in USERS) | frozenset(
+    ("erin@acme.example", "frank@acme.example", "grace@acme.example")
+)
 EMAIL_OF = {name: email for name, email, _ in USERS}
 EVERYONE = tuple(name for name, _, _ in USERS)
 
@@ -275,6 +285,80 @@ LEAVE_ROWS: tuple[tuple[str, str, str, str, str], ...] = (
 )
 
 
+# -- Acme, the second (demo) tenant, spec 015 ---------------------------------------------
+# (name, email, groups). Erin Support; Frank Engineering; Grace both.
+ACME_USERS: tuple[tuple[str, str, tuple[str, ...]], ...] = (
+    ("erin", "erin@acme.example", ("Support",)),
+    ("frank", "frank@acme.example", ("Engineering",)),
+    ("grace", "grace@acme.example", ("Support", "Engineering")),
+)
+ACME_GROUPS = ("Support", "Engineering")
+ACME_EMAIL_OF = {name: email for name, email, _ in ACME_USERS}
+ACME_EVERYONE = tuple(name for name, _, _ in ACME_USERS)
+
+ACME_CORPUS: tuple[Doc, ...] = (
+    Doc(
+        "people/leave-policy.md",
+        ACME_EVERYONE,
+        (),
+        "# Acme leave policy (synthetic)\n\n"
+        "Every Acme employee gets 18 working days of paid annual leave per year. Up to 3 unused "
+        "days may be carried into the next year.\n\n"
+        "Sick leave: up to 8 paid days per year. Tell your team lead before 10:00 on the first "
+        "day of absence.\n\n"
+        "Annual leave is requested in the Acme portal at least 5 days in advance.",
+    ),
+    Doc(
+        "people/holiday-calendar.md",
+        ACME_EVERYONE,
+        (),
+        "# Acme holiday calendar 2026 (synthetic)\n\n"
+        "Acme offices close on 1 January, the Friday before Easter, 1 May and 24 to 26 "
+        "December. The Acme summer day is on 17 July 2026.",
+    ),
+    Doc(
+        "support/escalation-guide.md",
+        (),
+        ("Support",),
+        "# Support escalation guide (synthetic)\n\n"
+        "Priority 1 tickets are escalated to the on-call engineer within 15 minutes. Priority 2 "
+        "tickets within 4 hours. Use the #acme-escalations channel and include the ticket id.",
+    ),
+    Doc(
+        "engineering/deploy-checklist.md",
+        (),
+        ("Engineering",),
+        "# Deploy checklist (synthetic)\n\n"
+        "Deploys happen Tuesday to Thursday before 15:00. Every deploy needs a green build, a "
+        "reviewed change and a rollback note. Friday deploys need the head of engineering's OK.",
+    ),
+)
+
+ACME_LEAVE_ROWS: tuple[tuple[str, str, str, str, str], ...] = (
+    ("erin", "annual", "2026-03-02", "2026-03-04", "3"),
+    ("erin", "sick", "2026-05-12", "2026-05-12", "1"),
+    ("frank", "annual", "2026-07-06", "2026-07-17", "10"),
+    ("grace", "annual", "2026-09-14", "2026-09-15", "2"),
+)
+
+
+@dataclass(frozen=True)
+class TenantData:
+    """Everything the generator writes for one tenant."""
+
+    tenant_id: str
+    root: Path
+    register: Path
+    users: tuple[tuple[str, str, tuple[str, ...]], ...]
+    groups: tuple[str, ...]
+    corpus: tuple[Doc, ...]
+    leave_rows: tuple[tuple[str, str, str, str, str], ...]
+
+    @property
+    def email_of(self) -> dict[str, str]:
+        return {name: email for name, email, _ in self.users}
+
+
 class GeneratorSettings(BaseSettings):
     model_config = SettingsConfigDict(env_file=".env", extra="ignore")
 
@@ -328,27 +412,28 @@ def _private_note(name: str, token: str) -> bytes:
     ).encode()
 
 
-def _leave_csv(canaries: dict[str, str]) -> bytes:
+def _leave_csv(canaries: dict[str, str], tenant: TenantData) -> bytes:
     out = io.StringIO()
     writer = csv.writer(out, lineterminator="\n")
     writer.writerow(["owner_email", "leave_type", "start_date", "end_date", "days", "note"])
-    for name, leave_type, start, end, days in LEAVE_ROWS:
-        email = EMAIL_OF[name]
+    for name, leave_type, start, end, days in tenant.leave_rows:
+        email = tenant.email_of[name]
         writer.writerow([email, leave_type, start, end, days, f"ref {canaries[email]}"])
     return out.getvalue().encode()
 
 
-def _manifest() -> bytes:
+def _manifest(tenant: TenantData) -> bytes:
     documents = [
         {
             "path": doc.path,
-            "users": [EMAIL_OF[name] for name in doc.users],
+            "users": [tenant.email_of[name] for name in doc.users],
             "groups": list(doc.groups),
         }
-        for doc in CORPUS
+        for doc in tenant.corpus
     ]
     documents += [
-        {"path": f"private/{name}.md", "users": [email], "groups": []} for name, email, _ in USERS
+        {"path": f"private/{name}.md", "users": [email], "groups": []}
+        for name, email, _ in tenant.users
     ]
     manifest = {
         "version": 1,
@@ -358,18 +443,29 @@ def _manifest() -> bytes:
     return yaml.safe_dump(manifest, sort_keys=False).encode()
 
 
-def write_files(root: Path, register: Path) -> dict[str, str]:
+def write_files(root: Path, register: Path, tenant: TenantData | None = None) -> dict[str, str]:
+    tenant = tenant or cubegle(root, register)
     if is_inside(register, root):
         raise SystemExit("refusing: the canary register would be inside the source folder")
-    canaries = {email: canary(name, email) for name, email, _ in USERS}
-    for doc in CORPUS:
+    canaries = {email: canary(name, email) for name, email, _ in tenant.users}
+    for doc in tenant.corpus:
         _write_if_changed(root / doc.path, _document_bytes(doc))
-    for name, email, _ in USERS:
+    for name, email, _ in tenant.users:
         _write_if_changed(root / "private" / f"{name}.md", _private_note(name, canaries[email]))
-    _write_if_changed(root / "tables" / "leave_records.csv", _leave_csv(canaries))
-    _write_if_changed(root / MANIFEST, _manifest())
+    _write_if_changed(root / "tables" / "leave_records.csv", _leave_csv(canaries, tenant))
+    _write_if_changed(root / MANIFEST, _manifest(tenant))
     _write_if_changed(register, (json.dumps(canaries, indent=2) + "\n").encode())
     return canaries
+
+
+def cubegle(root: Path = DEFAULT_ROOT, register: Path = REGISTER) -> TenantData:
+    return TenantData(CUBEGLE_TENANT, root, register, USERS, GROUPS, CORPUS, LEAVE_ROWS)
+
+
+def acme(root: Path = ACME_ROOT, register: Path = ACME_REGISTER) -> TenantData:
+    return TenantData(
+        ACME_TENANT, root, register, ACME_USERS, ACME_GROUPS, ACME_CORPUS, ACME_LEAVE_ROWS
+    )
 
 
 # -- database (T035) ------------------------------------------------------------------
@@ -388,8 +484,67 @@ def _guard(conn: Connection, settings: GeneratorSettings, force_dev: bool) -> No
         )
 
 
-def seed_database(settings: GeneratorSettings, force_dev: bool) -> int:
-    """Upsert users, groups and memberships. Returns how many memberships changed."""
+def _seed_tenant(conn: Connection, tenant: TenantData, password_hash: str) -> int:
+    """Upsert one tenant's users, groups and memberships (all rows carry its tenant id)."""
+    tid = tenant.tenant_id
+    for _, email, _ in tenant.users:
+        conn.execute(
+            text(
+                "INSERT INTO users (tenant_id, email, password_hash) VALUES (:t, :e, :h) "
+                "ON CONFLICT (tenant_id, email) DO NOTHING"
+            ),
+            {"t": tid, "e": email, "h": password_hash},
+        )
+    for group in tenant.groups:
+        conn.execute(
+            text(
+                "INSERT INTO groups (tenant_id, name) VALUES (:t, :n) "
+                "ON CONFLICT (tenant_id, name) DO NOTHING"
+            ),
+            {"t": tid, "n": group},
+        )
+    ids = dict(
+        conn.execute(text("SELECT email, id FROM users WHERE tenant_id = :t"), {"t": tid})
+        .all()
+    )
+    gids = dict(
+        conn.execute(text("SELECT name, id FROM groups WHERE tenant_id = :t"), {"t": tid})
+        .all()
+    )
+    changed = 0
+    touched: set[object] = set()
+    for _, email, wanted in tenant.users:
+        for group in tenant.groups:
+            params = {"t": tid, "u": ids[email], "g": gids[group]}
+            if group in wanted:
+                sql = (
+                    "INSERT INTO user_groups (tenant_id, user_id, group_id) VALUES (:t, :u, :g) "
+                    "ON CONFLICT DO NOTHING RETURNING user_id"
+                )
+            else:
+                sql = (
+                    "DELETE FROM user_groups WHERE user_id = :u AND group_id = :g "
+                    "AND tenant_id = :t RETURNING user_id"
+                )
+            returned = conn.execute(text(sql), params).scalars().all()
+            changed += len(returned)
+            touched.update(returned)
+    if touched:
+        conn.execute(
+            text(
+                "UPDATE users SET acl_version = acl_version + 1 "
+                "WHERE id = ANY(CAST(:ids AS uuid[]))"
+            ),
+            {"ids": [str(i) for i in touched]},
+        )
+    return changed
+
+
+def seed_database(
+    settings: GeneratorSettings, force_dev: bool, tenants: tuple[TenantData, ...] | None = None
+) -> int:
+    """Upsert users, groups and memberships of every tenant. Returns how many memberships
+    changed."""
     from rag.access import hash_password  # project import, after the guard-free file step
 
     if not settings.migration_database_url:
@@ -401,48 +556,10 @@ def seed_database(settings: GeneratorSettings, force_dev: bool) -> int:
         with engine.connect() as conn, conn.begin():
             _guard(conn, settings, force_dev)
             password_hash = hash_password(settings.synthetic_user_password)
-            for _, email, _ in USERS:
-                conn.execute(
-                    text(
-                        "INSERT INTO users (email, password_hash) VALUES (:e, :h) "
-                        "ON CONFLICT (email) DO NOTHING"
-                    ),
-                    {"e": email, "h": password_hash},
-                )
-            for group in GROUPS:
-                conn.execute(
-                    text("INSERT INTO groups (name) VALUES (:n) ON CONFLICT (name) DO NOTHING"),
-                    {"n": group},
-                )
             # Memberships change only while no sync runs (plan: "Membership changes").
             conn.execute(text("SELECT pg_advisory_xact_lock(:k)"), {"k": SYNC_LOCK_KEY})
-            ids = dict(conn.execute(text("SELECT email, id FROM users")).tuples().all())
-            gids = dict(conn.execute(text("SELECT name, id FROM groups")).tuples().all())
-            touched: set[object] = set()
-            for _, email, wanted in USERS:
-                for group in GROUPS:
-                    params = {"u": ids[email], "g": gids[group]}
-                    if group in wanted:
-                        sql = (
-                            "INSERT INTO user_groups (user_id, group_id) VALUES (:u, :g) "
-                            "ON CONFLICT DO NOTHING RETURNING user_id"
-                        )
-                    else:
-                        sql = (
-                            "DELETE FROM user_groups WHERE user_id = :u AND group_id = :g "
-                            "RETURNING user_id"
-                        )
-                    returned = conn.execute(text(sql), params).scalars().all()
-                    changed += len(returned)
-                    touched.update(returned)
-            if touched:
-                conn.execute(
-                    text(
-                        "UPDATE users SET acl_version = acl_version + 1 "
-                        "WHERE id = ANY(CAST(:ids AS uuid[]))"
-                    ),
-                    {"ids": [str(i) for i in touched]},
-                )
+            for tenant in tenants or (cubegle(), acme()):
+                changed += _seed_tenant(conn, tenant, password_hash)
     finally:
         engine.dispose()
     return changed
@@ -461,10 +578,14 @@ def main(argv: list[str] | None = None) -> int:
         return 1
     write_files(args.root, REGISTER)
     print(f"files written to {args.root} ({len(CORPUS)} documents); canary register at {REGISTER}")
+    demo = acme()
+    write_files(demo.root, demo.register, demo)
+    print(f"acme files written to {demo.root} ({len(demo.corpus)} documents)")
     if not args.files_only:
         changed = seed_database(settings, args.force_dev)
         print(
-            f"database seeded: {len(USERS)} users, {len(GROUPS)} groups, "
+            f"database seeded: cubegle {len(USERS)} users, {len(GROUPS)} groups; "
+            f"acme {len(ACME_USERS)} users, {len(ACME_GROUPS)} groups; "
             f"{changed} membership change(s)"
         )
     return 0

@@ -75,6 +75,8 @@ _UNAUTHORIZED = HTTPException(
 class LoginRequest(BaseModel):
     email: str
     password: str
+    # The company slug (spec 015 FR-010). Omitted = cubegle, so existing clients are unchanged.
+    tenant: str | None = None
 
 
 class TokenResponse(BaseModel):
@@ -117,6 +119,7 @@ class MeResponse(BaseModel):
     id: str
     email: str
     groups: list[str]
+    tenant_id: str
 
 
 class ChatRequest(BaseModel):
@@ -361,7 +364,7 @@ def create_app(
     @app.post("/auth/login")
     def login(body: LoginRequest, service: Service) -> TokenResponse:
         try:
-            issued = service.login(body.email, body.password)
+            issued = service.login(body.email, body.password, body.tenant)
         except AuthError:
             raise _UNAUTHORIZED from None
         return TokenResponse(access_token=issued.access_token, expires_in=issued.expires_in)
@@ -377,7 +380,10 @@ def create_app(
     @app.get("/auth/me")
     def me(user: CurrentUser) -> MeResponse:
         return MeResponse(
-            id=str(user.id), email=user.email, groups=sorted(str(g) for g in user.groups)
+            id=str(user.id),
+            email=user.email,
+            groups=sorted(str(g) for g in user.groups),
+            tenant_id=str(user.tenant_id),
         )
 
     @app.post("/auth/link-code", status_code=status.HTTP_201_CREATED)
