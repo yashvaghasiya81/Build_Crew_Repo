@@ -2,6 +2,7 @@
 
 import time
 import uuid
+from collections.abc import Callable
 
 from rag.access.base import UserRecord
 
@@ -42,6 +43,24 @@ class InMemoryUserGroupStore:
 
     def get_groups(self, user_id: uuid.UUID) -> frozenset[uuid.UUID]:
         return frozenset(self._groups.get(user_id, set()))
+
+
+class InMemoryLinkCodeStore:
+    """Link codes with expiry, for tests. `clock` returns seconds (tests pass a fake clock)."""
+
+    def __init__(self, clock: Callable[[], float] = time.monotonic) -> None:
+        self._clock = clock
+        self._codes: dict[str, tuple[uuid.UUID, float]] = {}
+
+    def put(self, key: str, user_id: uuid.UUID, ttl_seconds: int) -> None:
+        self._codes[key] = (user_id, self._clock() + ttl_seconds)
+
+    def take(self, key: str) -> uuid.UUID | None:
+        entry = self._codes.pop(key, None)  # pop = get and delete in one step
+        if entry is None:
+            return None
+        user_id, expires = entry
+        return user_id if self._clock() < expires else None
 
 
 class InMemoryRevocationStore:

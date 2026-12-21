@@ -13,6 +13,7 @@ SECRET_PATTERNS: dict[str, list[tuple[str, str]]] = {
         ("github_token", r"\bgh[pousr]_[A-Za-z0-9]{36,}\b"),
         ("google_api_key", r"\bAIza[0-9A-Za-z_-]{35}\b"),
         ("slack_token", r"\bxox[abposr]-[A-Za-z0-9-]{10,}\b"),
+        ("underscore_key", r"\bsk_[A-Za-z0-9_]{16,}\b"),  # e.g. sk_test_..., sk_live_...
     ],
     "ACCESS_TOKEN": [
         ("jwt", r"\beyJ[A-Za-z0-9_-]{8,}\.eyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}\b"),
@@ -23,6 +24,19 @@ SECRET_PATTERNS: dict[str, list[tuple[str, str]]] = {
     ],
     "PASSWORD": [
         ("assignment", r"(?i)\b(?:password|passwd|pwd|passcode)\s*[:=]\s*\S{4,}"),
+    ],
+}
+
+
+# Contact-detail patterns added to Presidio's built-in recognizers. Presidio misses some
+# valid-looking values, e.g. an address on a ".example" domain, or a "+44" number that its
+# region-based parser rejects. Found by the spec 005 security eval (unmasked_values).
+PII_PATTERNS: dict[str, list[tuple[str, str]]] = {
+    "EMAIL_ADDRESS": [
+        ("email", r"\b[A-Za-z0-9._%+-]+@[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)+\b"),
+    ],
+    "PHONE_NUMBER": [
+        ("intl_phone", r"(?<![\w+])\+\d{1,3}(?:[ -]?\d){7,12}\b"),
     ],
 }
 
@@ -41,7 +55,7 @@ class PresidioScanner:
         self._analyzer: Any = AnalyzerEngine(
             nlp_engine=provider.create_engine(), supported_languages=["en"]
         )
-        for entity, patterns in SECRET_PATTERNS.items():
+        for entity, patterns in {**SECRET_PATTERNS, **PII_PATTERNS}.items():
             self._analyzer.registry.add_recognizer(
                 PatternRecognizer(
                     supported_entity=entity,

@@ -34,8 +34,10 @@ ROLES = ("rag_app", "rag_reader", "rag_ingest")
 
 
 def _grant_usage(action: str) -> None:
-    verb = "GRANT USAGE ON SCHEMA {s} TO {r}" if action == "grant" else (
-        "REVOKE USAGE ON SCHEMA {s} FROM {r}"
+    verb = (
+        "GRANT USAGE ON SCHEMA {s} TO {r}"
+        if action == "grant"
+        else ("REVOKE USAGE ON SCHEMA {s} FROM {r}")
     )
     for role in ROLES:
         stmt = verb.format(s=SCHEMA, r=role)

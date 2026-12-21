@@ -70,3 +70,14 @@ class AuthProvider(Protocol):
     def verify(self, token: str) -> VerifiedToken: ...
 
     def revoke(self, token: str) -> None: ...
+
+
+class LinkCodeStore(Protocol):
+    """One-time link codes for the Telegram channel (spec 006). Keys are keyed hashes of
+    the codes, never the codes themselves."""
+
+    def put(self, key: str, user_id: uuid.UUID, ttl_seconds: int) -> None: ...
+
+    def take(self, key: str) -> uuid.UUID | None:
+        """Return the user id and delete the code in one atomic step; None if missing or expired."""
+        ...

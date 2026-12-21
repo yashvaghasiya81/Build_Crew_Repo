@@ -38,7 +38,16 @@ class Guardrail:
     def check_input(self, question: str) -> InputVerdict:
         if not self._config.injection_check:
             return InputVerdict(allowed=True, actions={"injection": False})
-        flagged = any(d.is_injection(question) for d in self._detectors)
+        # Rules refuse on the question as written.
+        if any(isinstance(d, RuleDetector) and d.is_injection(question) for d in self._detectors):
+            return InputVerdict(allowed=False, actions={"injection": True})
+        # The classifier alone flagged it. It can fire on a business word (e.g. "password"), so
+        # re-score with those words neutralised: refuse only if it still flags the question.
+        classifiers = [d for d in self._detectors if isinstance(d, ClassifierDetector)]
+        flagged = any(d.is_injection(question) for d in classifiers)
+        if flagged:
+            neutral = _neutralise(question, self._config.neutral_terms)
+            flagged = any(d.is_injection(neutral) for d in classifiers)
         return InputVerdict(allowed=not flagged, actions={"injection": flagged})
 
     # --- output ------------------------------------------------------------------------
@@ -66,6 +75,13 @@ class Guardrail:
         if blocked:
             return OutputVerdict(texts=None, withheld=True, actions=actions)
         return OutputVerdict(texts=masked, withheld=False, actions=actions)
+
+
+def _neutralise(text: str, terms: Mapping[str, str]) -> str:
+    """Swap business words that trip the classifier for neutral ones, for the re-check only."""
+    for word, neutral in terms.items():
+        text = re.sub(rf"\b{re.escape(word)}\b", neutral, text, flags=re.IGNORECASE)
+    return text
 
 
 def _name_tokens(email: str) -> frozenset[str]:

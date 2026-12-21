@@ -2,7 +2,7 @@
 embeddings, and the value types the spec 003/004 layers exchange."""
 
 from rag.shared.audit import AuditRecord, write_audit
-from rag.shared.data_policy import DataPolicyError, enforce_data_policy
+from rag.shared.data_policy import DataPolicyError, enforce_channel_policy, enforce_data_policy
 from rag.shared.db import make_engine, normalize_url, user_session
 from rag.shared.embeddings import Embedder, SentenceTransformerEmbedder, get_embedder
 from rag.shared.llm import (
@@ -18,6 +18,7 @@ from rag.shared.llm import (
     load_timeouts,
 )
 from rag.shared.logging import configure_logging, get_logger
+from rag.shared.rate_limit import RateLimitConfig, RateLimited, RateLimiter
 from rag.shared.settings import DataMode, Settings, get_settings
 from rag.shared.types import (
     AnswerDraft,
@@ -35,6 +36,7 @@ from rag.shared.types import (
     Turn,
     ValidQuery,
 )
+from rag.shared.usage import TokenMeter, metering, record_tokens
 
 __all__ = [
     "AdkBackend",
@@ -58,14 +60,19 @@ __all__ = [
     "ModelUnavailable",
     "OutputVerdict",
     "QueryResult",
+    "RateLimitConfig",
+    "RateLimited",
+    "RateLimiter",
     "RetrievedChunk",
     "SentenceTransformerEmbedder",
     "Settings",
     "TaskRoute",
+    "TokenMeter",
     "Turn",
     "ValidQuery",
     "check_model_ids",
     "configure_logging",
+    "enforce_channel_policy",
     "enforce_data_policy",
     "get_embedder",
     "get_logger",
@@ -73,7 +80,9 @@ __all__ = [
     "load_model_routes",
     "load_timeouts",
     "make_engine",
+    "metering",
     "normalize_url",
+    "record_tokens",
     "user_session",
     "write_audit",
 ]

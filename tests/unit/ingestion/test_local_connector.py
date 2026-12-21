@@ -4,7 +4,7 @@
 paths, sorted), never the access manifest itself, never a symlink or anything that resolves
 outside the root, and reads each document's access from its manifest entry.
 
-`LocalConnector` is imported inside each test so that, until `rag.ingestion.local_connector`
+`LocalConnector` is imported inside each test so that, until `rag.ingestion.connectors.local`
 exists, every test fails on its own with `ModuleNotFoundError`. Synthetic data only.
 """
 
@@ -30,7 +30,7 @@ EMPTY_MANIFEST: dict[str, Any] = {"version": 1, "documents": [], "tables": []}
 
 
 def _connector(root: Path, **kwargs: Any) -> Any:
-    from rag.ingestion.local_connector import LocalConnector
+    from rag.ingestion.connectors.local import LocalConnector
 
     return LocalConnector(root, **kwargs)
 
@@ -121,7 +121,10 @@ def test_directories_are_not_listed_as_files(write_source: WriteSource) -> None:
         ("a.MD", FileKind.DOCUMENT),
         ("a.csv", FileKind.TABLE),
         ("a.CSV", FileKind.TABLE),
-        ("a.docx", FileKind.UNSUPPORTED),
+        ("a.docx", FileKind.DOCUMENT),  # spec 008 adds Office formats
+        ("a.pptx", FileKind.DOCUMENT),
+        ("a.xlsx", FileKind.DOCUMENT),
+        ("a.html", FileKind.DOCUMENT),
         ("a.png", FileKind.UNSUPPORTED),
         ("a.yaml", FileKind.UNSUPPORTED),
         ("noextension", FileKind.UNSUPPORTED),

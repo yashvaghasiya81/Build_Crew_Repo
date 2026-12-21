@@ -12,7 +12,10 @@ Variable data (question, turns, retrieved text, rows) only ever goes in `user_co
 never in the instruction (security invariant 5).
 """
 
+import contextvars
+import json
 import threading
+import time
 import uuid
 from collections.abc import Callable, Mapping, Sequence
 from concurrent.futures import ThreadPoolExecutor
@@ -22,9 +25,10 @@ from pathlib import Path
 from typing import Any, Protocol
 
 import yaml
-from pydantic import BaseModel
+from pydantic import BaseModel, ValidationError
 
 from rag.shared.logging import get_logger
+from rag.shared.usage import record_tokens
 
 _log = get_logger("rag.llm")
 
@@ -119,8 +123,47 @@ class ModelClient(Protocol):
     ) -> ModelReply: ...
 
 
+def extract_json(text: str, schema: type[BaseModel]) -> str | None:
+    """The JSON object in `text` that matches `schema`, as a JSON string, else None.
+
+    Some models wrap the object in a code fence or write reasoning before it. The whole
+    reply is tried first; then every top-level `{...}` object in it, the last one first
+    (the answer comes after any reasoning).
+    """
+    candidates: list[str] = []
+    decoder = json.JSONDecoder()
+    i = text.find("{")
+    while i != -1:
+        try:
+            obj, end = decoder.raw_decode(text, i)
+        except ValueError:
+            i = text.find("{", i + 1)
+            continue
+        if isinstance(obj, dict):
+            candidates.append(json.dumps(obj))
+        i = text.find("{", end)
+    for candidate in [text.strip(), *reversed(candidates)]:
+        try:
+            schema.model_validate_json(candidate)
+        except ValidationError:
+            continue
+        return candidate
+    return None
+
+
+# Provider errors that usually clear within seconds (e.g. Gemini "model overloaded"):
+# the same model gets one more try after a short pause before the fallback is used.
+TRANSIENT_ERRORS = frozenset(
+    {"ServiceUnavailableError", "InternalServerError", "APIConnectionError"}
+)
+TRANSIENT_RETRY_DELAY_SECONDS = 1.5
+
+
 class ModelRouter:
-    """Primary, then the fallback once on error, timeout or empty output (FR-040)."""
+    """Primary, then the fallback once on error, timeout or empty output (FR-040).
+
+    A transient provider error (overload, 5xx) gets one retry on the same model first.
+    """
 
     def __init__(
         self,
@@ -141,20 +184,45 @@ class ModelRouter:
         if route is None:
             raise ModelUnavailable(f"no model route for task {task!r}")
         timeout = float(self._timeouts.get(task, self._default_timeout))
+        unreadable: ModelReply | None = None
         for model in (route.primary, route.fallback):
             try:
-                text = self._backend.call(
-                    model.model_id, instruction, user_content, schema, timeout
-                )
+                text = self._call(model.model_id, instruction, user_content, schema, timeout)
             except Exception as exc:  # noqa: BLE001 - any failure moves on to the fallback
                 # The error type only: never the prompt, the reply or a key.
                 _log.warning(
                     "model_failed", task=task, model=model.model_id, error=type(exc).__name__
                 )
                 continue
-            if text and text.strip():
-                return ModelReply(text=text.strip(), model=model.model_id)
+            if not text or not text.strip():
+                continue
+            json_text = extract_json(text, schema)
+            if json_text is not None:
+                return ModelReply(text=json_text, model=model.model_id)
+            # No object matching the schema (e.g. reasoning text only): try the fallback,
+            # but keep this reply so the caller's own "unreadable" handling still applies.
+            _log.warning("model_unparseable", task=task, model=model.model_id)
+            unreadable = unreadable or ModelReply(text=text.strip(), model=model.model_id)
+        if unreadable is not None:
+            return unreadable
         raise ModelUnavailable(f"both models failed for task {task!r}")
+
+    def _call(
+        self,
+        model_id: str,
+        instruction: str,
+        user_content: str,
+        schema: type[BaseModel],
+        timeout: float,
+    ) -> str:
+        try:
+            return self._backend.call(model_id, instruction, user_content, schema, timeout)
+        except Exception as exc:
+            if type(exc).__name__ not in TRANSIENT_ERRORS:
+                raise
+            _log.info("model_retry", model=model_id, error=type(exc).__name__)
+            time.sleep(TRANSIENT_RETRY_DELAY_SECONDS)
+            return self._backend.call(model_id, instruction, user_content, schema, timeout)
 
 
 class AdkBackend:
@@ -180,7 +248,10 @@ class AdkBackend:
         schema: type[BaseModel],
         timeout: float,
     ) -> str:
-        future = self._pool.submit(self._run, model_id, instruction, user_content, schema)
+        # copy_context: the worker thread sees the request's token meter (rate limit).
+        future = self._pool.submit(
+            contextvars.copy_context().run, self._run, model_id, instruction, user_content, schema
+        )
         try:
             return future.result(timeout=timeout)
         except FutureTimeout as exc:
@@ -198,7 +269,9 @@ class AdkBackend:
 
                 agent = LlmAgent(
                     name=f"{schema.__name__.lower()}_agent",
-                    model=LiteLlm(model=model_id),
+                    # No client-side retries: a rate-limited call (429) must fail at once so the
+                    # fallback runs, instead of waiting inside the timeout (spec 003 FR-040).
+                    model=LiteLlm(model=model_id, num_retries=0),
                     # A provider function, so ADK never templates `{...}` in the text.
                     instruction=_constant_instruction(instruction),
                     output_schema=schema,
@@ -224,6 +297,9 @@ class AdkBackend:
         text = ""
         try:
             for event in runner.run(user_id=user_id, session_id=session_id, new_message=message):
+                usage = getattr(event, "usage_metadata", None)
+                if usage is not None and event.is_final_response():
+                    record_tokens(int(getattr(usage, "total_token_count", 0) or 0))
                 if event.is_final_response() and event.content and event.content.parts:
                     text = "".join(p.text or "" for p in event.content.parts)
         finally:

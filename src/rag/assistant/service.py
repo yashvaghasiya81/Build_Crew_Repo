@@ -14,6 +14,7 @@ leaves exactly one audit record (FR-005) and one log event that carries ids, lab
 counts and timings, never question, answer or chunk text (FR-007).
 """
 
+import contextvars
 import time
 import uuid
 from collections.abc import Sequence
@@ -36,6 +37,7 @@ from rag.assistant.base import (
     RetrieveStep,
     RouteTaken,
 )
+from rag.cache import NullCache, Payload, SemanticCache
 from rag.shared import (
     AnswerDraft,
     AuditRecord,
@@ -70,6 +72,7 @@ class _Trace:
     fallback: Fallback | None = None
     data_route_ran: bool = False
     data: DataOutcome | None = None
+    cache_hit: bool = False
 
     def cacheable(self, result: ChatResult) -> bool:
         """Only guarded document answers may be cached; never a request in which the
@@ -88,6 +91,7 @@ class ChatAssistant:
         audit: AuditWriter,
         conversation: ConversationStore | None = None,
         data_route: DataStep | None = None,
+        cache: SemanticCache | None = None,
     ) -> None:
         self._input_guard = input_guard
         self._intent = intent
@@ -97,6 +101,7 @@ class ChatAssistant:
         self._audit = audit
         self._conversation = conversation
         self._data_route = data_route
+        self._cache: SemanticCache = cache or NullCache()
 
     def chat(self, user: User, question: str, session_id: uuid.UUID | None = None) -> ChatResult:
         """Answer one question for `user`. Raises `ChatFailed` (no detail) on any failure."""
@@ -127,6 +132,24 @@ class ChatAssistant:
         if not verdict.allowed:
             return ChatResult("refused", responses.REFUSED, (), "refused")
 
+        # Semantic cache (spec 003 US7): looked up only after the input check, and only for
+        # a stand-alone question; a follow-up depends on its conversation.
+        if not history:
+            cached = self._cache_get(user, question)
+            if cached is not None:
+                trace.cache_hit = True
+                trace.route = "vector"
+                trace.cited = cached.citations
+                return cached
+
+        result = self._route(user, question, history, trace)
+        if not history and trace.cacheable(result):
+            self._cache_put(user, question, result)
+        return result
+
+    def _route(
+        self, user: User, question: str, history: Sequence[Turn], trace: _Trace
+    ) -> ChatResult:
         intent = self._intent.route(question, history)
         trace.intent = intent
         trace.models += intent.models
@@ -180,8 +203,13 @@ class ChatAssistant:
         trace.routes_run += ["vector", "sql"]
         trace.data_route_ran = True
         with ThreadPoolExecutor(max_workers=2) as pool:
-            chunks_f = pool.submit(self._retriever.retrieve, question, user)
-            data_f = pool.submit(self._data_step().run, question, user, history)
+            # Each thread gets a copy of the context so model calls reach the token meter.
+            chunks_f = pool.submit(
+                contextvars.copy_context().run, self._retriever.retrieve, question, user
+            )
+            data_f = pool.submit(
+                contextvars.copy_context().run, self._data_step().run, question, user, history
+            )
             chunks, data = chunks_f.result(), data_f.result()
         trace.chunks = chunks
         self._record_data(data, trace)
@@ -290,6 +318,22 @@ class ChatAssistant:
             return []
         return self._conversation.load(user.id, session_id)
 
+    # --- cache ---------------------------------------------------------------------------
+
+    def _cache_get(self, user: User, question: str) -> ChatResult | None:
+        try:
+            payload = self._cache.get(user, question)
+            return _from_payload(payload) if payload is not None else None
+        except Exception:  # noqa: BLE001 - a cache failure only means a miss
+            _log.warning("cache_get_failed", user_id=str(user.id))
+            return None
+
+    def _cache_put(self, user: User, question: str, result: ChatResult) -> None:
+        try:
+            self._cache.put(user, question, _to_payload(result))
+        except Exception:  # noqa: BLE001 - a cache failure never fails the answer
+            _log.warning("cache_put_failed", user_id=str(user.id))
+
     # --- audit and log ------------------------------------------------------------------
 
     def _finish(self, request_id: uuid.UUID, user: User, trace: _Trace, latency_ms: int) -> None:
@@ -313,6 +357,7 @@ class ChatAssistant:
             sql_row_count=data.result.row_count if data and data.result else None,
             fallback=trace.fallback,
             routes_run=list(trace.routes_run),
+            cache_hit=trace.cache_hit,
         )
         try:
             self._audit(record)
@@ -328,6 +373,7 @@ class ChatAssistant:
                 citations=len(trace.cited),
                 models=list(trace.models),
                 latency_ms=latency_ms,
+                cache_hit=trace.cache_hit,
                 # Spec 004: outcome codes and counts only; never the SQL or row values.
                 routes_run=list(trace.routes_run),
                 fallback=trace.fallback,
@@ -335,6 +381,37 @@ class ChatAssistant:
                 reject_reason=data.reject_reason if data else None,
                 row_count=data.result.row_count if data and data.result else None,
             )
+
+
+def _to_payload(result: ChatResult) -> Payload:
+    """The guarded answer and its citations, JSON-safe (only `answer`/`vector` results)."""
+    return {
+        "answer": result.answer,
+        "citations": [
+            {
+                "document_title": c.document_title,
+                "excerpt": c.excerpt,
+                "chunk_id": str(c.chunk_id) if c.chunk_id else None,
+                "document_id": str(c.document_id) if c.document_id else None,
+                "kind": c.kind,
+            }
+            for c in result.citations
+        ],
+    }
+
+
+def _from_payload(payload: Payload) -> ChatResult:
+    citations = tuple(
+        Citation(
+            document_title=str(c["document_title"]),
+            excerpt=str(c["excerpt"]),
+            chunk_id=uuid.UUID(c["chunk_id"]) if c.get("chunk_id") else None,
+            document_id=uuid.UUID(c["document_id"]) if c.get("document_id") else None,
+            kind="table" if c.get("kind") == "table" else "document",
+        )
+        for c in payload["citations"]
+    )
+    return ChatResult("answer", str(payload["answer"]), citations, "vector")
 
 
 def _with_table_citations(citations: Sequence[Citation], rows: QueryResult) -> tuple[Citation, ...]:

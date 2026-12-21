@@ -1,4 +1,5 @@
-# Enabled ingestion connectors. Local only for the MVP; gdrive/s3 come after the demo.
+# Enabled ingestion sources (spec 002, spec 008). Non-secret settings only: every key or
+# password lives in .env.ingest, never here.
 connectors:
   local:
     enabled: true
@@ -6,6 +7,12 @@ connectors:
     # Access manifest inside the root: who may see each file (spec 002, never ingested itself).
     manifest: _access.yaml
   gdrive:
+    enabled: true
+    # Drive folder id; share it with the service account in .env.ingest (reader only).
+    folder_id: "1p43Q5daPo0WTrwysybIAbqWSOFPCVL3p"
+  onedrive:
+    # OneDrive for Business only (personal accounts are deferred).
     enabled: false
-  s3:
-    enabled: false
+    # Graph drive id of the document library, and the folder inside it ("/" = whole library).
+    drive_id: ""
+    folder_path: "/"

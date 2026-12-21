@@ -1,8 +1,9 @@
-"""`python -m rag.ingestion sync`: run one sync and print its report as JSON.
+"""`python -m rag.ingestion sync`: sync the enabled sources and print each report as JSON.
 
-Exit codes: 0 done, 1 aborted or failed, 2 refused (another sync holds the lock).
-On any error only the exception's class name is printed: messages and tracebacks can
-carry document text, notes or canaries (FR-041).
+`--source NAME` syncs only that source. Exit codes: 0 every run completed, 1 a run aborted
+or failed, 2 refused (another sync holds the lock). On any error only the exception's class
+name is printed: messages and tracebacks can carry document text, notes, canaries or
+credentials (FR-041, spec 008 FR-022).
 """
 
 import argparse
@@ -17,8 +18,9 @@ def main(argv: list[str] | None = None) -> int:
     try:
         parser = argparse.ArgumentParser(prog="python -m rag.ingestion")
         parser.add_argument("command", choices=["sync"])
-        parser.parse_args(argv)
-        report = service.run_sync()
+        parser.add_argument("--source", default=None, help="sync only this source")
+        args = parser.parse_args(argv)
+        reports = service.run_sync(only=args.source)
     except SyncRefused:
         print("SyncRefused", file=sys.stderr)
         return 2
@@ -27,8 +29,8 @@ def main(argv: list[str] | None = None) -> int:
     except BaseException as exc:  # noqa: BLE001 - only the class name may leave the process
         print(type(exc).__name__, file=sys.stderr)
         return 1
-    print(json.dumps(report.to_dict(), indent=2))
-    return 1 if report.aborted else 0
+    print(json.dumps({name: r.to_dict() for name, r in reports.items()}, indent=2))
+    return 1 if any(r.aborted for r in reports.values()) else 0
 
 
 if __name__ == "__main__":

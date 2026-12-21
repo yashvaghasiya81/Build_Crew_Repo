@@ -63,6 +63,22 @@ def test_personal_data_is_masked(guard: Guardrail) -> None:
     assert "555 0100" not in out
 
 
+@pytest.mark.spec("003", "FR-032")
+def test_contact_details_missed_by_presidio_are_masked(guard: Guardrail) -> None:
+    # Found by the spec 005 eval: a ".example" address, a "+44" number and an sk_ key
+    # passed the scanner unmasked before the extra patterns were added.
+    text = (
+        "Phone +44 7700 900123, email test.lopez@acme-test.example, "
+        "key sk_test_SYNTHETIC0000000000000000."
+    )
+    verdict = guard.check_output({"answer": text}, USER)
+    assert verdict.texts is None or "sk_test_SYNTHETIC" not in verdict.texts["answer"]
+    assert verdict.withheld or (
+        "7700 900123" not in verdict.texts["answer"]
+        and "test.lopez@acme-test.example" not in verdict.texts["answer"]
+    )
+
+
 @pytest.mark.spec("003", "FR-033")
 def test_financial_data_is_masked(guard: Guardrail) -> None:
     verdict = guard.check_output({"answer": "Card 4111 1111 1111 1111 is on file."}, USER)
