@@ -1,4 +1,4 @@
-// CubexHR sign-in page (spec 007 FR-003). Same API and messages as both chat frontends.
+// CubexHR sign-in page (spec 012 FR-003). Same API and messages as both chat frontends.
 import { FormEvent, useEffect, useRef, useState } from "react";
 import { LoginRefused, login } from "../api";
 import { TEXT } from "../brand";

@@ -5,6 +5,7 @@ pipeline steps. With no argument (the Docker/uvicorn path) the real Postgres + R
 wiring is built at startup from settings, after the data-policy check.
 """
 
+import hmac
 import uuid
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
@@ -12,7 +13,7 @@ from pathlib import Path
 from typing import Annotated, Literal
 
 import yaml
-from fastapi import Depends, FastAPI, HTTPException, Request, Response, status
+from fastapi import Depends, FastAPI, Header, HTTPException, Request, Response, status
 from fastapi.exception_handlers import request_validation_exception_handler
 from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
@@ -21,9 +22,11 @@ from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from pydantic import BaseModel, StrictStr
 
 from rag.access import (
+    LINK_CODE_TTL_SECONDS,
     AccessService,
     AuthError,
     LocalJWTProvider,
+    RedisLinkCodeStore,
     RedisRevocationStore,
     SqlUserGroupStore,
     User,
@@ -36,11 +39,16 @@ from rag.assistant import (
     responses,
 )
 from rag.shared import (
+    RateLimitConfig,
+    RateLimited,
+    RateLimiter,
+    app_tracing,
     configure_logging,
     enforce_data_policy,
     get_logger,
     get_settings,
     make_engine,
+    metering,
 )
 
 _log = get_logger("rag.api")
@@ -67,6 +75,23 @@ class TokenResponse(BaseModel):
     expires_in: int
 
 
+class LinkCodeResponse(BaseModel):
+    """A one-time code for the Telegram channel (spec 006 FR-002). Shown once.
+
+    `telegram_link` opens the bot with the code already attached, so the user only taps it.
+    """
+
+    code: str
+    expires_in: int
+    telegram_link: str | None = None
+
+
+class RedeemRequest(BaseModel):
+    """The bot sends only the code; it never sends a user id or a chat id (spec 006)."""
+
+    code: StrictStr
+
+
 class MeResponse(BaseModel):
     id: str
     email: str
@@ -79,6 +104,21 @@ class ChatRequest(BaseModel):
 
     question: StrictStr
     session_id: uuid.UUID | None = None
+
+
+_TOO_MANY_REQUESTS = HTTPException(
+    status_code=status.HTTP_429_TOO_MANY_REQUESTS, detail=responses.RATE_LIMITED
+)
+
+
+def _build_rate_limiter() -> RateLimiter | None:
+    settings = get_settings()
+    config = RateLimitConfig.from_yaml(settings.rag_config)
+    if not config.enabled:
+        return None
+    import redis
+
+    return RateLimiter(redis.Redis.from_url(settings.redis_url, decode_responses=True), config)
 
 
 class CitationOut(BaseModel):
@@ -136,7 +176,12 @@ def _build_access_service() -> AccessService:
         ttl_minutes=settings.jwt_ttl_minutes,
         revocations=RedisRevocationStore.from_url(settings.redis_url),
     )
-    return AccessService(provider, SqlUserGroupStore(make_engine(settings.database_url)))
+    return AccessService(
+        provider,
+        SqlUserGroupStore(make_engine(settings.database_url)),
+        link_codes=RedisLinkCodeStore.from_url(settings.redis_url),
+        link_key=settings.jwt_secret.get_secret_value().encode("utf-8"),
+    )
 
 
 def _build_assistant() -> ChatAssistant:
@@ -179,13 +224,22 @@ def create_app(
     assistant: ChatAssistant | None = None,
     max_question_chars: int | None = None,
     widget_origin: str | None = None,
+    bot_secret: str | None = None,
+    bot_username: str | None = None,
+    rate_limiter: RateLimiter | None = None,
 ) -> FastAPI:
+    app_tracing.setup()  # off unless APP_TRACING=1; never stops the app
+
     @asynccontextmanager
     async def lifespan(app: FastAPI) -> AsyncIterator[None]:
         if access_service is None:
             configure_logging()
             app.state.access_service = _build_access_service()
             app.state.assistant = _build_assistant()
+            app.state.rate_limiter = _build_rate_limiter()
+            secret = get_settings().telegram_bot_secret
+            app.state.bot_secret = secret.get_secret_value() if secret else None
+            app.state.bot_username = get_settings().telegram_bot_username
         yield
 
     app = FastAPI(title="Build_Crew RAG Assistant", lifespan=lifespan)
@@ -202,6 +256,9 @@ def create_app(
     if access_service is not None:
         app.state.access_service = access_service
         app.state.assistant = assistant
+        app.state.rate_limiter = rate_limiter
+    app.state.bot_secret = bot_secret
+    app.state.bot_username = bot_username
     limit = max_question_chars or load_max_question_chars(get_settings_rag_config())
 
     @app.exception_handler(RequestValidationError)
@@ -240,6 +297,40 @@ def create_app(
             id=str(user.id), email=user.email, groups=sorted(str(g) for g in user.groups)
         )
 
+    @app.post("/auth/link-code", status_code=status.HTTP_201_CREATED)
+    def create_link_code(user: CurrentUser, service: Service, request: Request) -> LinkCodeResponse:
+        # The user comes from the token's `sub` only (spec 006 FR-002, invariant 1).
+        try:
+            code = service.create_link_code(user.id)
+        except AuthError:
+            raise _UNAUTHORIZED from None
+        username: str | None = request.app.state.bot_username
+        # Telegram passes the code to the bot as /start <code>, so the user only taps the link.
+        link = f"https://t.me/{username}?start={code}" if username else None
+        return LinkCodeResponse(code=code, expires_in=LINK_CODE_TTL_SECONDS, telegram_link=link)
+
+    @app.post("/auth/telegram/redeem")
+    def redeem_telegram_code(
+        body: RedeemRequest,
+        service: Service,
+        request: Request,
+        x_bot_secret: Annotated[str | None, Header(alias="X-Bot-Secret")] = None,
+    ) -> TokenResponse:
+        # Only the bot may call this (spec 006 FR-004). Fails closed: if no secret is
+        # configured, nothing matches. Every failure gives the same 401 (FR-003).
+        expected: str | None = request.app.state.bot_secret
+        if (
+            not expected
+            or not x_bot_secret
+            or not hmac.compare_digest(x_bot_secret.encode("utf-8"), expected.encode("utf-8"))
+        ):
+            raise _UNAUTHORIZED
+        try:
+            issued = service.redeem_link_code(body.code)
+        except AuthError:
+            raise _UNAUTHORIZED from None
+        return TokenResponse(access_token=issued.access_token, expires_in=issued.expires_in)
+
     @app.post("/chat")
     def chat(body: ChatRequest, user: CurrentUser, request: Request) -> ChatResponse:
         # `user` comes from the token's `sub` with groups loaded from the DB (FR-004);
@@ -249,10 +340,21 @@ def create_app(
         chat_assistant: ChatAssistant | None = request.app.state.assistant
         if chat_assistant is None:
             raise _GENERIC_ERROR
-        try:
-            result = chat_assistant.chat(user, body.question, body.session_id)
-        except ChatFailed:
-            raise _GENERIC_ERROR from None
+        limiter: RateLimiter | None = getattr(request.app.state, "rate_limiter", None)
+        if limiter is not None:
+            try:
+                limiter.check(user.id)
+            except RateLimited:
+                # One fixed body for either limit; the reason stays server-side.
+                raise _TOO_MANY_REQUESTS from None
+        with metering() as meter:
+            try:
+                result = chat_assistant.chat(user, body.question, body.session_id)
+            except ChatFailed:
+                raise _GENERIC_ERROR from None
+            finally:
+                if limiter is not None:
+                    limiter.add_tokens(user.id, meter.total)
         return ChatResponse.of(result)
 
     return app

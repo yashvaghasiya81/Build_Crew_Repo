@@ -33,6 +33,15 @@ class Settings(BaseSettings):
     gemini_api_key: SecretStr | None = None
     groq_api_key: SecretStr | None = None
     anthropic_api_key: SecretStr | None = None
+    # Telegram channel (spec 006). Secrets are never logged.
+    telegram_bot_token: SecretStr | None = None
+    telegram_webhook_secret: SecretStr | None = None
+    # Shared secret the bot sends to POST /auth/telegram/redeem; that route exists only if set.
+    telegram_bot_secret: SecretStr | None = None
+    # The bot's username without "@", used to build the "Connect Telegram" link (t.me/<name>).
+    telegram_bot_username: str | None = None
+    # Where the Telegram bot reaches the API (the bot calls /chat over HTTP).
+    api_base_url: str = "http://localhost:8000"
 
 
 @lru_cache

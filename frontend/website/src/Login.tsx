@@ -1,4 +1,4 @@
-// Cubegle Assistant sign-in page (spec 006 US1, FR-007 – FR-011). Layout follows the owner's reference:
+// Cubegle Assistant sign-in page (spec 011 US1, FR-007 – FR-011). Layout follows the owner's reference:
 // form on the left of a white card, a rounded indigo panel on the right.
 
 import { FormEvent, useEffect, useRef, useState } from "react";

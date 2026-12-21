@@ -1,8 +1,8 @@
-// Cubegle Assistant chat page (spec 006 US2, FR-012 – FR-019). All text is rendered as React text
-// nodes (spec 005 FR-016).
+// Cubegle Assistant chat page (spec 011 US2, FR-012 – FR-019). All text is rendered as React text
+// nodes (spec 010 FR-016).
 
 import { FormEvent, KeyboardEvent, useEffect, useRef, useState } from "react";
-import { ChatResponse, Citation, Unauthorized, chat } from "./api";
+import { ChatResponse, Citation, TelegramLink, Unauthorized, chat, connectTelegram } from "./api";
 import { EXAMPLE_QUESTIONS, PRODUCT_NAME, TEXT, greeting, sourceLabel } from "./brand";
 import { CopyIcon, LogoMark, LogoutIcon, PlusIcon, SendIcon } from "./icons";
 
@@ -32,7 +32,25 @@ export function ChatPage(props: {
   onUnauthorized: () => void;
 }) {
   const [chatNumber, setChatNumber] = useState(0); // bumped by "New chat"
+  const [telegram, setTelegram] = useState<{ link: string | null; error?: string } | null>(null);
   const initial = props.email.trim().charAt(0).toUpperCase() || "?";
+
+  // One-time link to the Telegram bot (spec 006 Telegram FR-018).
+  const connect = async () => {
+    setTelegram(null);
+    try {
+      const data: TelegramLink = await connectTelegram(props.token);
+      // Only a t.me link is ever shown as a link; anything else is treated as no link.
+      const safe = data.telegram_link?.startsWith("https://t.me/") ? data.telegram_link : null;
+      setTelegram({ link: safe, error: safe ? undefined : "Telegram is not set up yet." });
+    } catch (err) {
+      if (err instanceof Unauthorized) {
+        props.onUnauthorized();
+        return;
+      }
+      setTelegram({ link: null, error: err instanceof Error ? err.message : "Something went wrong." });
+    }
+  };
 
   return (
     <div className="chat-page">
@@ -46,6 +64,9 @@ export function ChatPage(props: {
                   onClick={() => setChatNumber((n) => n + 1)}>
             <PlusIcon /> <span>{TEXT.newChat}</span>
           </button>
+          <button type="button" className="ghost-button" onClick={connect}>
+            <span>Connect Telegram</span>
+          </button>
           <span className="account" title={props.email}>
             <span className="avatar" aria-hidden="true">{initial}</span>
             <span className="account-email">{props.email}</span>
@@ -55,6 +76,18 @@ export function ChatPage(props: {
           </button>
         </div>
       </header>
+      {telegram && (
+        <p className="telegram-note" role="status">
+          {telegram.link ? (
+            <>
+              Tap to open the bot and finish connecting (valid for 5 minutes):{" "}
+              <a href={telegram.link} target="_blank" rel="noopener noreferrer">Open Telegram</a>
+            </>
+          ) : (
+            telegram.error
+          )}
+        </p>
+      )}
       <Conversation key={chatNumber} {...props} />
     </div>
   );

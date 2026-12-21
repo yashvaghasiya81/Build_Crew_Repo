@@ -1,6 +1,6 @@
-// Host session (spec 007 FR-011 – FR-015): a host page that already signed the employee in
+// Host session (spec 012 FR-011 – FR-015): a host page that already signed the employee in
 // hands its token to the chatbot, so there's no second login. The token lives only in this
-// module variable and React state, never in browser storage or the DOM (spec 005 FR-017).
+// module variable and React state, never in browser storage or the DOM (spec 010 FR-017).
 
 export type HostSession = {
   token: string;

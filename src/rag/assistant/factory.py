@@ -15,9 +15,10 @@ from sqlalchemy.orm import Session
 
 from rag.assistant.redis_conversation import RedisConversationStore
 from rag.assistant.service import ChatAssistant, DbAuditWriter
+from rag.cache import build_cache
 from rag.generation import AnswerWriter
 from rag.guardrail import build_guardrail
-from rag.retrieval import PgChunkSearch, RetrievalConfig, Retriever
+from rag.retrieval import PgChunkSearch, RetrievalConfig, Retriever, build_reranker
 from rag.routing import IntentRouter, load_confidence_threshold
 from rag.shared import (
     AdkBackend,
@@ -76,12 +77,22 @@ def build_chat_assistant(settings: Settings) -> ChatAssistant:
     retrieval_config = RetrievalConfig.from_yaml(settings.rag_config)
     guardrail = build_guardrail(settings.guardrail_config)
     turns, ttl = _conversation_config(settings.rag_config)
+    embedder = get_embedder()
+    # Load the models now, at startup, so the first question does not pay for it.
+    embedder.embed(["warm up"])
+    reranker = build_reranker(settings.rag_config)
+    if reranker is not None:
+        reranker.warm()
 
     return ChatAssistant(
         input_guard=guardrail,
         intent=IntentRouter(router, load_confidence_threshold(settings.rag_config)),
         retriever=Retriever(
-            sessions, PgChunkSearch(retrieval_config), get_embedder(), retrieval_config
+            sessions,
+            PgChunkSearch(retrieval_config),
+            embedder,
+            retrieval_config,
+            reranker=reranker,
         ),
         answerer=AnswerWriter(router, retrieval_config.excerpt_chars),
         output_guard=guardrail,
@@ -90,4 +101,5 @@ def build_chat_assistant(settings: Settings) -> ChatAssistant:
             redis.Redis.from_url(settings.redis_url, decode_responses=True), turns, ttl
         ),
         data_route=build_data_route(engine, AdkQueryWriter(router), settings.rag_config),
+        cache=build_cache(settings.rag_config, settings.redis_url, embedder),
     )

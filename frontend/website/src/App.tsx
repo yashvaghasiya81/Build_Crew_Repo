@@ -1,4 +1,4 @@
-// Cubegle Assistant website (spec 005 FR-001, spec 006).
+// Cubegle Assistant website (spec 010 FR-001, spec 011).
 // - The token lives in React state only, never in localStorage/sessionStorage (005 FR-017).
 // - Every answer, follow-up and excerpt is rendered as a React text node, never as HTML or
 //   markdown, so markup in a document shows as text and never runs (005 FR-016).

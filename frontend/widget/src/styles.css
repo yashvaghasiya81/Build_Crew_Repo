@@ -1,4 +1,4 @@
-/* Cubegle Assistant widget styles (spec 005 behavior, spec 006 look). Loaded into the widget's Shadow
+/* Cubegle Assistant widget styles (spec 010 behavior, spec 011 look). Loaded into the widget's Shadow
    DOM after tokens.css (see embed.tsx), so nothing here reaches the host page. Colors and sizes
    come from tokens.css, identical to the website; host pages can change --c-primary
    (data-primary-color). */

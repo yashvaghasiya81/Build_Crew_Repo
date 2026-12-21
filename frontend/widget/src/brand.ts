@@ -1,4 +1,4 @@
-// Cubegle Assistant name, wording and small helpers (spec 006, renamed by spec 007). This file is IDENTICAL in
+// Cubegle Assistant name, wording and small helpers (spec 011, renamed by spec 012). This file is IDENTICAL in
 // frontend/website/src and frontend/widget/src: edit both together.
 
 export const PRODUCT_NAME = "Cubegle Assistant";

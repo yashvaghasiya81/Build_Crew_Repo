@@ -1,5 +1,5 @@
-// CubexHR HRMS (spec 007): the host page the chatbot lives in on :5174.
-// - Token and email live in React state only (spec 005 FR-017); a reload signs out.
+// CubexHR HRMS (spec 012): the host page the chatbot lives in on :5174.
+// - Token and email live in React state only (spec 010 FR-017); a reload signs out.
 // - After sign-in the session is handed to the chatbot (window.BuildCrewWidget.setSession), so
 //   it never asks to log in again (FR-011). Log out ends the API session and clears the chatbot
 //   (FR-013); a 401 seen by the chatbot signs both out with the session-ended note (FR-014).

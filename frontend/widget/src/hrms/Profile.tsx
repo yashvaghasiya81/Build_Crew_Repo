@@ -1,4 +1,4 @@
-// CubexHR My profile (spec 007 FR-007): ID card, Details and Projects. Name and work email
+// CubexHR My profile (spec 012 FR-007): ID card, Details and Projects. Name and work email
 // come from the signed-in account; every other value is sample content (FR-009).
 import { Avatar } from "./Shell";
 import { SAMPLE, displayName } from "./sample";

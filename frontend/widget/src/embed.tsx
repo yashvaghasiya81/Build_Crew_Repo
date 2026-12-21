@@ -4,7 +4,7 @@
 //           data-api-url="https://api.example.com" data-title="Cubegle Assistant"
 //           data-primary-color="#2457c5"></script>
 //
-// Host mode (spec 007): a site that already signs the employee in adds `data-host-session`
+// Host mode (spec 012): a site that already signs the employee in adds `data-host-session`
 // and hands its sign-in over, so the chatbot never shows its own login:
 //
 //   window.BuildCrewWidget.setSession({ token, email, onSignedOut })  // after the host's sign-in

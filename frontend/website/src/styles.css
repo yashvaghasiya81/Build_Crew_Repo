@@ -1,4 +1,4 @@
-/* Cubegle Assistant website styles (spec 006). Colors, sizes and radii come from tokens.css. */
+/* Cubegle Assistant website styles (spec 011). Colors, sizes and radii come from tokens.css. */
 
 *, *::before, *::after { box-sizing: border-box; }
 
@@ -290,3 +290,14 @@ button:disabled { cursor: default; }
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { transition: none !important; animation: none !important; scroll-behavior: auto !important; }
 }
+
+/* Telegram connect note under the top bar (spec 006 Telegram FR-018). */
+.telegram-note {
+  margin: 0;
+  padding: 10px 24px;
+  background: var(--c-tint);
+  color: var(--c-ink);
+  font-size: var(--t-sm, 15px);
+  text-align: center;
+}
+.telegram-note a { color: var(--c-primary); font-weight: 600; }

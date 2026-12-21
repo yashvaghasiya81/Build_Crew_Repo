@@ -31,3 +31,9 @@ CLAUDE.local.md
 # OS
 .DS_Store
 Thumbs.db
+
+# Service account keys for cloud sources (spec 008). Never commit.
+keys/
+
+# Eval runs and the judge cache (spec 005): synthetic results, never committed.
+evals/results/

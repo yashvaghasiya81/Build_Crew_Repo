@@ -161,7 +161,7 @@ def test_internal_failures_return_the_generic_error(step: str) -> None:
 
 
 @pytest.mark.spec("003", "FR-050")
-@pytest.mark.spec("005", "FR-019", "FR-020")
+@pytest.mark.spec("010", "FR-019", "FR-020")
 def test_only_widget_origin_is_allowed() -> None:
     client, _, _ = _client_with_fakes()
     preflight = {"Access-Control-Request-Method": "POST"}

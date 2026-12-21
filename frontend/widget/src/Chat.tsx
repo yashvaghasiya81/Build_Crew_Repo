@@ -1,4 +1,4 @@
-// The conversation inside the widget panel (spec 005, wording and look from spec 006).
+// The conversation inside the widget panel (spec 010, wording and look from spec 011).
 // Every answer, follow-up and excerpt is rendered as a React text node, never as HTML or
 // markdown, so markup in a document shows as text and never runs (005 FR-016).
 

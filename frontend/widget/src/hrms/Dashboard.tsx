@@ -1,4 +1,4 @@
-// CubexHR Dashboard (spec 007 FR-005, FR-006): greeting card and today's attendance.
+// CubexHR Dashboard (spec 012 FR-005, FR-006): greeting card and today's attendance.
 // Punch times live in HrmsApp state for this page load only.
 import { useEffect, useState } from "react";
 import { Avatar } from "./Shell";

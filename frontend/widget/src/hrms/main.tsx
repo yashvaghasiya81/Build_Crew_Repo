@@ -1,4 +1,4 @@
-// CubexHR entry (dev host page on :5174, spec 007). Not part of widget.js: `npm run build`
+// CubexHR entry (dev host page on :5174, spec 012). Not part of widget.js: `npm run build`
 // bundles only src/embed.tsx.
 import "@fontsource-variable/inter";
 import { StrictMode } from "react";

@@ -31,10 +31,31 @@ services:
 
   api:
     build: .
-    command: uv run uvicorn src.rag.api.main:app --host 0.0.0.0 --port 8000 --reload
+    # --extra evals keeps the tracing packages (Phoenix, spec 005); without it `uv run` removes them at start.
+    # --proxy-headers: logs show the user's IP from the gateway's X-Forwarded-For (spec 009 FR-008).
+    # Identity still comes only from the JWT; the address is never used for access.
+    command: uv run --extra evals uvicorn src.rag.api.main:app --host 0.0.0.0 --port 8000 --proxy-headers --forwarded-allow-ips="*"
     env_file: .env
-    ports:
-      - "8000:8000"
+    # Inside the container, "localhost" is the container itself, so use the service names.
+    environment:
+      DATABASE_URL: postgresql://rag_app:${RAG_APP_PASSWORD:?set RAG_APP_PASSWORD in .env}@postgres:5432/rag_assistant
+      REDIS_URL: redis://redis:6379/0
+      # Use LiteLLM's built-in price list. Without this it fetches one from GitHub on
+      # every start and retries, which slowed model calls.
+      LITELLM_LOCAL_MODEL_COST_MAP: "True"
+      # Traces for every question (web and Telegram) go to the Phoenix container, project
+      # hackathon. Content is hidden by default (spec 005 app tracing). The key comes from .env.
+      APP_TRACING: "1"
+      PHOENIX_COLLECTOR_ENDPOINT: http://phoenix:6006/v1/traces
+      PHOENIX_PROJECT_NAME: hackathon
+      # Keep question, document and answer text out of Phoenix traces (timings and counts only).
+      # The app-level setting alone did not cover the ADK and LiteLLM spans, so set them here too.
+      OPENINFERENCE_HIDE_INPUTS: "true"
+      OPENINFERENCE_HIDE_OUTPUTS: "true"
+      ADK_CAPTURE_MESSAGE_CONTENT_IN_SPANS: "false"
+    # No published port (spec 009 Phase 2): the gateway reaches it as api:8000 inside Docker,
+    # and the host uses http://localhost/api. This also leaves host port 8000 free for a local
+    # `uv run uvicorn ... --port 8000` dev server.
     depends_on:
       - postgres
       - redis
@@ -42,35 +63,78 @@ services:
       - ./src:/app/src
       - ./configs:/app/configs
 
-  worker:
+  # No worker service: the scheduled sync needs the rag_ingest credentials, which no compose
+  # service may hold (spec 002 FR-066). Run it on the host instead:
+  #   uv run arq rag.ingestion.worker.WorkerSettings
+
+  # Telegram channel (spec 006). Dev: long polling, no public URL needed.
+  telegram:
     build: .
-    command: uv run arq src.rag.shared.worker.WorkerSettings
+    command: uv run python -m src.rag.telegram
     env_file: .env
+    environment:
+      API_BASE_URL: http://api:8000
+      REDIS_URL: redis://redis:6379/0
     depends_on:
-      - postgres
+      - api
       - redis
     volumes:
       - ./src:/app/src
       - ./configs:/app/configs
+
+  # Telegram channel, production shape: webhook behind HTTPS. Its own process, as the API may
+  # not import the telegram module (spec 006, plan Decisions "Webhook placement").
+  telegram-webhook:
+    build: .
+    command: uv run uvicorn src.rag.telegram.webhook:app --host 0.0.0.0 --port 8080
+    env_file: .env
+    environment:
+      API_BASE_URL: http://api:8000
+      REDIS_URL: redis://redis:6379/0
+    ports:
+      # Host only (spec 009 Phase 2): other machines come in through the gateway.
+      - "127.0.0.1:8080:8080"
+    depends_on:
+      - api
+      - redis
+    volumes:
+      - ./src:/app/src
+      - ./configs:/app/configs
+
+  # Eval dashboard (spec 005): Arize Phoenix. Start with `docker compose --profile evals up -d phoenix`;
+  # UI and OTLP/HTTP traces on http://localhost:6006 (the runs send traces only with EVAL_TRACING=1).
+  phoenix:
+    image: arizephoenix/phoenix:latest
+    profiles: ["evals"]
+    environment:
+      PHOENIX_WORKING_DIR: /mnt/data
+    ports:
+      - "6006:6006"
+      - "4317:4317"
+    volumes:
+      - phoenix_data:/mnt/data
 
   # Full-page chat website (frontend/website).
   web:
     build: ./frontend/website
     environment:
-      # The browser calls the API directly; keep in step with WIDGET_ORIGIN in .env.
-      VITE_API_URL: ${VITE_API_URL:-http://localhost:8000}
+      # Relative URL: the browser calls the API through the gateway on the page's own origin
+      # (spec 009 FR-010), so it works at any host address with no CORS.
+      VITE_API_URL: ${VITE_API_URL:-/api}
     ports:
-      - "5173:5173"
+      # Host only (spec 009 Phase 2): other machines come in through the gateway.
+      - "127.0.0.1:5173:5173"
     depends_on:
       - api
     volumes:
       - ./frontend/website/src:/app/src
 
-  # Floating chatbot for embedding in other sites (frontend/widget); serves a demo host page.
+  # CubexHR HRMS with the embeddable chatbot inside (frontend/widget, spec 012). The API has no
+  # published port, so the browser calls it through the gateway; :5174 is on WIDGET_ORIGIN.
   widget:
     build: ./frontend/widget
     environment:
-      VITE_API_URL: ${VITE_API_URL:-http://localhost:8000}
+      VITE_API_URL: ${WIDGET_API_URL:-http://localhost/api}
     ports:
       - "5174:5174"
     depends_on:
@@ -78,6 +142,50 @@ services:
     volumes:
       - ./frontend/widget/src:/app/src
 
+  # API gateway (spec 009): the one entry point. / -> web, /api/ -> api (prefix removed),
+  # /telegram/webhook -> telegram-webhook. Open http://<host-ip>/ in the browser.
+  gateway:
+    image: nginx:alpine
+    ports:
+      - "80:80"
+      # GoAccess dashboard page, host PC only (spec 009 FR-012): http://localhost:7880
+      - "127.0.0.1:7880:8081"
+    volumes:
+      - ./nginx/nginx.conf:/etc/nginx/nginx.conf:ro
+      - gateway_logs:/var/log/gateway
+      - goaccess_report:/usr/share/goaccess:ro
+    depends_on:
+      - api
+      - web
+
+  # Traffic dashboard (spec 009 FR-012): reads the gateway's access log and writes a live HTML
+  # report that the gateway serves on http://localhost:7880. Read-only on the log; it never sees
+  # requests, so it cannot affect the chatbot. Live updates come over a WebSocket on :7890.
+  goaccess:
+    image: allinurl/goaccess:latest
+    command:
+      - /var/log/gateway/access.log
+      - --log-format=%h %^[%d:%t %^] "%r" %s %b "%R" "%u" %T
+      - --date-format=%d/%b/%Y
+      - --time-format=%T
+      - --output=/report/index.html
+      - --real-time-html
+      - --addr=0.0.0.0
+      - --port=7890
+      - --ws-url=ws://localhost:7890
+      - --html-report-title=Build_Crew gateway traffic
+    ports:
+      - "127.0.0.1:7890:7890"
+    volumes:
+      - gateway_logs:/var/log/gateway:ro
+      - goaccess_report:/report
+    depends_on:
+      - gateway
+    restart: unless-stopped
+
 volumes:
   pgdata:
   pgadmin_data:
+  phoenix_data:
+  gateway_logs:
+  goaccess_report:

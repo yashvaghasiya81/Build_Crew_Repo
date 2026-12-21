@@ -1,6 +1,6 @@
 """Interfaces (Protocols) and value types for ingestion (spec 002).
 
-Nothing here touches the database or the file system; `local_connector.py` and
+Nothing here touches the database or the file system; `connectors/local.py` and
 `sql_store.py` implement these Protocols, and `service.py` drives them.
 """
 
@@ -9,7 +9,6 @@ import uuid
 from collections.abc import Sequence
 from contextlib import AbstractContextManager
 from dataclasses import dataclass, field
-from pathlib import Path
 from typing import Protocol
 
 # One advisory-lock key for everything that must not run during a sync: sync itself
@@ -39,6 +38,8 @@ class SkipReason(enum.StrEnum):
     SOURCE_MISSING = "source_missing"
     MANIFEST_UNUSABLE = "manifest_unusable"
     REGISTER_IN_SOURCE = "register_in_source"
+    ACL_UNRESOLVABLE = "acl_unresolvable"
+    SOURCE_UNREACHABLE = "source_unreachable"
 
 
 class FileKind(enum.StrEnum):
@@ -59,12 +60,35 @@ class SourceMissing(Exception):
     """The configured source folder does not exist (FR-024); the sync must abort."""
 
 
+class SourceUnreachable(Exception):
+    """A cloud source can't be listed or authenticated (FR-006). Its message is never
+    reported: it may quote a provider response."""
+
+
 @dataclass(frozen=True)
 class SourceFile:
-    """A file under the source root. `path` is POSIX, relative to the root."""
+    """A file in a source. `path` is the document identity: a POSIX path relative to the root
+    for local files, the provider's file id for cloud files. `title` is the display name
+    (empty means: use the last part of `path`)."""
 
     path: str
     kind: FileKind
+    title: str = ""
+
+
+@dataclass(frozen=True)
+class SourceAcl:
+    """Who may read one source file, as the connector sees it (spec 008).
+
+    `skip` set means access can't be decided for this file (public or unresolvable grant,
+    or the local manifest has no usable entry). `principal` names the unknown email or group
+    for the report. Other fields are ignored when `skip` is set.
+    """
+
+    emails: tuple[str, ...] = ()
+    groups: tuple[str, ...] = ()
+    skip: SkipReason | None = None
+    principal: str | None = None
 
 
 @dataclass(frozen=True)
@@ -114,6 +138,7 @@ class StoredDocument:
     content_hash: str | None
     allowed_users: tuple[uuid.UUID, ...]
     allowed_groups: tuple[uuid.UUID, ...]
+    title: str = ""
 
 
 @dataclass(frozen=True)
@@ -165,34 +190,47 @@ class SyncReport:
     aborted: SkipReason | None = None
 
     def to_dict(self) -> dict[str, object]:
+        seen: set[tuple[str, str | None]] = set()
+        listed: list[dict[str, object]] = []
+        for i in self.issues:
+            # Each unknown person or group is listed once, with the first file that named it
+            # (spec 008, FR-016). Counts above still include every skipped file.
+            if i.principal is not None:
+                key = (i.reason.value, i.principal)
+                if key in seen:
+                    continue
+                seen.add(key)
+            listed.append({"path": i.path, "reason": i.reason.value, "principal": i.principal})
         return {
             "added": self.added,
             "updated": self.updated,
             "unchanged": self.unchanged,
             "deleted": self.deleted,
             "skipped": self.skipped,
-            "issues": [
-                {"path": i.path, "reason": i.reason.value, "principal": i.principal}
-                for i in self.issues
-            ],
+            "issues": listed,
             "aborted": self.aborted.value if self.aborted else None,
         }
 
 
 class Connector(Protocol):
-    """A source of files plus their access manifest. `LocalConnector` today."""
+    """A source of files and their access. `local` (manifest) and the cloud connectors."""
 
-    root: Path
+    source: str
 
-    def list_files(self) -> list[SourceFile]:
-        """Every file under the root except the manifest; raises `SourceMissing`."""
+    def load(self) -> None:
+        """Prepare the sync: read the manifest (local) or get a token (cloud). Raises
+        `ManifestUnusable` or `SourceUnreachable`."""
         ...
 
-    def read_manifest(self) -> Manifest:
-        """Parse the manifest; raises `ManifestUnusable` if unparseable as a whole."""
+    def list_files(self) -> list[SourceFile]:
+        """Every file in the source; raises `SourceMissing` or `SourceUnreachable`."""
         ...
 
     def read_bytes(self, file: SourceFile) -> bytes: ...
+
+    def read_acl(self, file: SourceFile) -> SourceAcl:
+        """Who may read `file`, from the manifest or the source's sharing settings."""
+        ...
 
 
 class IngestionStore(Protocol):
@@ -217,6 +255,10 @@ class IngestionStore(Protocol):
         allowed_users: tuple[uuid.UUID, ...],
         allowed_groups: tuple[uuid.UUID, ...],
     ) -> None: ...
+
+    def update_title(self, source_id: str, title: str) -> None:
+        """Rename only: one transaction, no `acl_version` bump (spec 008, FR-004)."""
+        ...
 
     def delete_document(self, source_id: str) -> None: ...
 

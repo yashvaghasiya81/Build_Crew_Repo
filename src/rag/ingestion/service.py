@@ -1,12 +1,12 @@
-"""Ingestion entry point: `sync()` one source folder into the database (spec 002).
+"""Ingestion entry point: `sync()` one source into the database (spec 002, spec 008).
 
 For each file, in this order:
-1. Resolve its manifest entry. No entry, an unreadable entry or an unknown principal
-   fails closed: nothing from the file stays stored, whatever the file contains
-   (FR-028, FR-029).
-2. Unchanged content and ACL: nothing to do (FR-021).
-3. Parse, chunk and embed *before* any transaction opens.
-4. Write the document in one transaction with its `acl_version` bump (`sql_store`).
+1. Ask the connector who may read it (`read_acl`). A skipped grant (no manifest entry,
+   public link, unresolvable identity) fails closed: nothing from the file stays stored.
+2. Resolve every named email and group. An unknown one fails closed too (FR-010).
+3. Unchanged content and ACL: nothing to do (FR-021). A rename only updates the title.
+4. Parse, chunk and embed *before* any transaction opens.
+5. Write the document in one transaction with its `acl_version` bump (`sql_store`).
 
 Every problem becomes an `Issue` with a `SkipReason` code. Exception messages are never
 logged or reported: database and parser errors can quote document text, notes or
@@ -14,7 +14,7 @@ canaries (FR-041).
 """
 
 import hashlib
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Mapping, Sequence
 from functools import partial
 from pathlib import Path, PurePosixPath
 from typing import Any
@@ -27,7 +27,6 @@ from rag.ingestion.base import (
     Chunk,
     Connector,
     DocumentChange,
-    DocumentEntry,
     FileKind,
     IngestionStore,
     Issue,
@@ -36,15 +35,17 @@ from rag.ingestion.base import (
     SkipReason,
     SourceFile,
     SourceMissing,
+    SourceUnreachable,
     StoredDocument,
     SyncRefused,
     SyncReport,
     TableLoad,
 )
 from rag.ingestion.chunk import chunk_text
-from rag.ingestion.local_connector import DEFAULT_MANIFEST, LocalConnector
+from rag.ingestion.connectors import build
+from rag.ingestion.connectors.local import LocalConnector
 from rag.ingestion.parse import ParseError, extract_text
-from rag.ingestion.settings import IngestSettings
+from rag.ingestion.settings import IngestSettings, SourceCredentials, SourcesConfig
 from rag.ingestion.sql_store import SqlIngestionStore
 from rag.ingestion.tables import TableRejected, parse_rows, table_spec
 from rag.shared.db import normalize_url
@@ -58,6 +59,8 @@ SOURCES_CONFIG = REPO_ROOT / "configs" / "sources.yaml"
 RAG_CONFIG = REPO_ROOT / "configs" / "rag_config.yaml"
 CANARY_REGISTER = REPO_ROOT / "data" / "processed" / "canaries.json"
 
+_EMPTY_MANIFEST = Manifest(documents={}, tables={}, unreadable=frozenset())
+
 
 def is_inside(path: Path, root: Path) -> bool:
     return Path(path).resolve().is_relative_to(Path(root).resolve())
@@ -68,26 +71,33 @@ def content_hash(data: bytes) -> str:
 
 
 class _Acl:
-    """A resolved access list, or the first reason it can't be resolved."""
+    """A resolved access list, or the first reason it can't be resolved.
+
+    Emails are matched case-insensitively; group names exactly. `users`/`groups` come from
+    the store, keyed the same way.
+    """
 
     def __init__(
         self,
-        entry: DocumentEntry,
+        emails: Sequence[str],
+        group_names: Sequence[str],
         users: Mapping[str, Any],
         groups: Mapping[str, Any],
     ) -> None:
         self.issue: tuple[SkipReason, str] | None = None
-        for email in entry.users:
-            if email not in users:
+        for email in emails:
+            if email.lower() not in users:
                 self.issue = (SkipReason.UNKNOWN_USER, email)
                 break
         else:
-            for name in entry.groups:
+            for name in group_names:
                 if name not in groups:
                     self.issue = (SkipReason.UNKNOWN_GROUP, name)
                     break
-        self.users = tuple(sorted({users[e] for e in entry.users if e in users}, key=str))
-        self.groups = tuple(sorted({groups[g] for g in entry.groups if g in groups}, key=str))
+        self.users = tuple(
+            sorted({users[e.lower()] for e in emails if e.lower() in users}, key=str)
+        )
+        self.groups = tuple(sorted({groups[g] for g in group_names if g in groups}, key=str))
 
     def same_as(self, stored: StoredDocument) -> bool:
         return set(self.users) == set(stored.allowed_users) and set(self.groups) == set(
@@ -143,23 +153,21 @@ class _Run:
 
     # -- one document -----------------------------------------------------------------
 
-    def document(
-        self,
-        file: SourceFile,
-        manifest: Manifest,
-        stored: StoredDocument | None,
-        users: Mapping[str, Any],
-        groups: Mapping[str, Any],
-    ) -> None:
+    def document(self, file: SourceFile, stored: StoredDocument | None) -> None:
         path = file.path
-        if path in manifest.unreadable:
-            self.reject(path, SkipReason.UNREADABLE_ENTRY, stored)
+        title = file.title or PurePosixPath(path).name
+        try:
+            access = self.connector.read_acl(file)
+        except SourceUnreachable:
+            # Can't tell who may read it now: fail closed rather than keep an old grant.
+            self.reject(path, SkipReason.SOURCE_UNREACHABLE, stored)
             return
-        entry = manifest.documents.get(path)
-        if entry is None:
-            self.reject(path, SkipReason.NO_MANIFEST_ENTRY, stored)
+        if access.skip is not None:
+            self.reject(path, access.skip, stored, principal=access.principal)
             return
-        acl = _Acl(entry, users, groups)
+        users = self.store.resolve_users(access.emails)
+        groups = self.store.resolve_groups(access.groups)
+        acl = _Acl(access.emails, access.groups, users, groups)
         if acl.issue is not None:
             reason, principal = acl.issue
             self.reject(path, reason, stored, principal=principal)
@@ -171,16 +179,24 @@ class _Run:
         except OSError:
             self.content_failed(path, SkipReason.UNPARSEABLE, stored, acl, acl_changed)
             return
+        except SourceUnreachable:
+            self.content_failed(path, SkipReason.SOURCE_UNREACHABLE, stored, acl, acl_changed)
+            return
         digest = content_hash(data)
         if stored is not None and stored.content_hash == digest:
-            if not acl_changed:
+            if acl_changed:
+                if self.attempt(path, lambda: self.store.update_acl(path, acl.users, acl.groups)):
+                    self.report.updated += 1
+            elif stored.title != title:
+                if self.attempt(path, lambda: self.store.update_title(path, title)):
+                    self.report.updated += 1
+            else:
                 self.report.unchanged += 1
-            elif self.attempt(path, lambda: self.store.update_acl(path, acl.users, acl.groups)):
-                self.report.updated += 1
             return
 
         try:
-            extracted = extract_text(path, data)
+            # The format comes from the file's name: a cloud file's path is its id.
+            extracted = extract_text(title, data)
         except ParseError:
             self.content_failed(path, SkipReason.UNPARSEABLE, stored, acl, acl_changed)
             return
@@ -204,7 +220,7 @@ class _Run:
 
         change = DocumentChange(
             source_id=path,
-            title=PurePosixPath(path).name,
+            title=title,
             content_hash=digest,
             allowed_users=acl.users,
             allowed_groups=acl.groups,
@@ -241,7 +257,7 @@ class _Run:
         else:
             self.report.skipped += 1
 
-    # -- one table source file (US5) -------------------------------------------------
+    # -- one table source file (US5, local only) -------------------------------------
 
     def table(self, file: SourceFile, manifest: Manifest, loaded: Mapping[str, str]) -> None:
         """Load a table source file in one transaction, or keep the previous rows."""
@@ -284,20 +300,32 @@ class _Run:
     # -- the whole sync ---------------------------------------------------------------
 
     def run(self) -> SyncReport:
+        # Load first (manifest or token), then list: a failed load changes nothing (FR-006).
+        try:
+            self.connector.load()
+        except SourceMissing:
+            return self.abort(SkipReason.SOURCE_MISSING)
+        except ManifestUnusable:
+            return self.abort(SkipReason.MANIFEST_UNUSABLE)
+        except SourceUnreachable:
+            return self.abort(SkipReason.SOURCE_UNREACHABLE)
         try:
             files = self.connector.list_files()
         except SourceMissing:
             return self.abort(SkipReason.SOURCE_MISSING)
-        try:
-            manifest = self.connector.read_manifest()
-        except ManifestUnusable:
-            return self.abort(SkipReason.MANIFEST_UNUSABLE)
+        except SourceUnreachable:
+            return self.abort(SkipReason.SOURCE_UNREACHABLE)
+
+        local = isinstance(self.connector, LocalConnector)
+        manifest = (
+            self.connector.manifest
+            if isinstance(self.connector, LocalConnector)
+            else _EMPTY_MANIFEST
+        )
 
         stored = self.store.current_documents()
-        loaded_tables = self.store.table_sources()
-        entries = manifest.documents.values()
-        users = self.store.resolve_users(sorted({e for d in entries for e in d.users}))
-        groups = self.store.resolve_groups(sorted({g for d in entries for g in d.groups}))
+        # Table files exist only in the local source (spec 002). Cloud sources never touch them.
+        loaded_tables = self.store.table_sources() if local else {}
 
         listed = {f.path for f in files}
         for file in files:
@@ -310,9 +338,12 @@ class _Run:
                 ):
                     self.report.deleted += 1
             elif file.kind is FileKind.DOCUMENT:
-                self.document(file, manifest, stored.get(file.path), users, groups)
-            elif file.kind is FileKind.TABLE:
+                self.document(file, stored.get(file.path))
+            elif file.kind is FileKind.TABLE and local:
                 self.table(file, manifest, loaded_tables)
+            else:
+                self.issue(file.path, SkipReason.UNSUPPORTED_TYPE)
+                self.report.skipped += 1
 
         for source_id in sorted(set(stored) - listed):
             if self.attempt(source_id, partial(self.store.delete_document, source_id)):
@@ -330,6 +361,7 @@ class _Run:
 
         log.info(
             "ingestion.sync_done",
+            source=self.connector.source,
             **{k: v for k, v in self.report.to_dict().items() if k != "issues"},
         )
         return self.report
@@ -349,9 +381,10 @@ def sync(
     overlap: int,
     register_path: Path | None = None,
 ) -> SyncReport:
-    """Bring the database in line with the source folder. Raises `SyncRefused` if another
-    sync or a membership writer holds the lock; nothing is changed then."""
-    if register_path is not None and is_inside(register_path, connector.root):
+    """Bring the database in line with one source. Raises `SyncRefused` if another sync or
+    a membership writer holds the lock; nothing is changed then."""
+    root = getattr(connector, "root", None)
+    if register_path is not None and root is not None and is_inside(register_path, root):
         report = SyncReport(aborted=SkipReason.REGISTER_IN_SOURCE)
         log.warning("ingestion.sync_aborted", reason=SkipReason.REGISTER_IN_SOURCE.value)
         return report
@@ -367,32 +400,42 @@ def _yaml(path: Path) -> dict[str, Any]:
     return loaded
 
 
-def run_sync(settings: IngestSettings | None = None) -> SyncReport:
-    """Production wiring: `rag_ingest` connection, local connector, shared embedder.
+def run_sync(
+    settings: IngestSettings | None = None, only: str | None = None
+) -> dict[str, SyncReport]:
+    """Production wiring: one sync per enabled source, in `sources.yaml` order.
 
-    Reads only `IngestSettings` and the non-secret YAML configs; the shared `Settings`
-    (and with it `JWT_SECRET`) is never loaded in the sync process.
+    Each source gets its own store (`rag_ingest` connection, scoped to that source) and its
+    own lock. Reads only `IngestSettings`, `SourceCredentials` and the non-secret YAML configs;
+    the shared `Settings` (and with it `JWT_SECRET`) is never loaded in the sync process.
+    `only` syncs one named source.
     """
     settings = settings or IngestSettings()  # type: ignore[call-arg]
     configure_logging()
-    local = _yaml(SOURCES_CONFIG)["connectors"]["local"]
+    sources = SourcesConfig.model_validate(_yaml(SOURCES_CONFIG))
+    creds = SourceCredentials()
     chunking = _yaml(RAG_CONFIG)["chunking"]
-    connector = LocalConnector(REPO_ROOT / local["root"], local.get("manifest", DEFAULT_MANIFEST))
     engine = create_engine(
         normalize_url(settings.ingest_database_url.get_secret_value()),
         hide_parameters=True,
         echo=False,
         poolclass=NullPool,
     )
+    reports: dict[str, SyncReport] = {}
     try:
-        with engine.connect() as conn:
-            return sync(
-                connector,
-                SqlIngestionStore(conn),
-                get_embedder(),
-                chunk_size=int(chunking["size"]),
-                overlap=int(chunking["overlap"]),
-                register_path=CANARY_REGISTER,
-            )
+        for name in sources.enabled():
+            if only is not None and name != only:
+                continue
+            connector = build(name, sources, creds)
+            with engine.connect() as conn:
+                reports[name] = sync(
+                    connector,
+                    SqlIngestionStore(conn, source=connector.source),
+                    get_embedder(),
+                    chunk_size=int(chunking["size"]),
+                    overlap=int(chunking["overlap"]),
+                    register_path=CANARY_REGISTER,
+                )
     finally:
         engine.dispose()
+    return reports

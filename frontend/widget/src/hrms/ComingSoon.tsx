@@ -1,4 +1,4 @@
-// Placeholder for CubexHR sections that aren't built yet (spec 007 FR-008).
+// Placeholder for CubexHR sections that aren't built yet (spec 012 FR-008).
 export function ComingSoon({ label, onHome }: { label: string; onHome: () => void }) {
   return (
     <section className="hr-card hr-soon">

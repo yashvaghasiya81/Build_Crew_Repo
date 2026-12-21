@@ -15,10 +15,14 @@ class RetrievalConfig:
     hnsw_ef_search: int = 100
     hnsw_iterative_scan: str = "relaxed_order"
     excerpt_chars: int = 240
+    # How many fused chunks the reranker scores (only when a reranker is enabled).
+    rerank_candidates: int = 16
 
     def __post_init__(self) -> None:
         if self.top_k < 1 or self.candidates_multiplier < 1 or self.hnsw_ef_search < 1:
             raise ValueError("top_k, candidates_multiplier and hnsw_ef_search must be >= 1")
+        if self.rerank_candidates < self.top_k:
+            raise ValueError("rerank_candidates must be >= top_k")
         if self.hnsw_iterative_scan not in ("off", "relaxed_order", "strict_order"):
             raise ValueError(f"unknown hnsw_iterative_scan {self.hnsw_iterative_scan!r}")
 
@@ -39,4 +43,5 @@ class RetrievalConfig:
             hnsw_ef_search=int(r.get("hnsw_ef_search", cls.hnsw_ef_search)),
             hnsw_iterative_scan=str(r.get("hnsw_iterative_scan", cls.hnsw_iterative_scan)),
             excerpt_chars=int(r.get("excerpt_chars", cls.excerpt_chars)),
+            rerank_candidates=int(r.get("rerank_candidates", cls.rerank_candidates)),
         )

@@ -1,4 +1,4 @@
-// CubexHR layout: sidebar + top bar around each page (spec 007 FR-004, FR-010).
+// CubexHR layout: sidebar + top bar around each page (spec 012 FR-004, FR-010).
 import { ComponentType, ReactNode, useState } from "react";
 import {
   CalendarIcon, ChevronLeftIcon, ClockIcon, CloseIcon, CubeLogo, FolderIcon, GridIcon, InboxIcon,

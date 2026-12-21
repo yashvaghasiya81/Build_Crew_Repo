@@ -54,6 +54,15 @@ export async function logout(token: string): Promise<void> {
   }
 }
 
+export type TelegramLink = { telegram_link: string | null; expires_in: number };
+
+// A one-time link that opens the Telegram bot with the code already attached (spec 006 FR-018).
+export async function connectTelegram(token: string): Promise<TelegramLink> {
+  const res = await post("/auth/link-code", undefined, token);
+  if (!res.ok) throw new Error("Could not create a Telegram link. Please try again.");
+  return res.json();
+}
+
 export async function chat(token: string, question: string, sessionId: string): Promise<ChatResponse> {
   const res = await post("/chat", { question, session_id: sessionId }, token);
   if (!res.ok) {

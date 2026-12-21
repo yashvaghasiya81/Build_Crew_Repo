@@ -1,4 +1,4 @@
-// CubexHR sample content (spec 007 FR-009). Every value here is fixed, made-up page content,
+// CubexHR sample content (spec 012 FR-009). Every value here is fixed, made-up page content,
 // the same for every employee; only the name and work email come from the signed-in account.
 // Nothing here is sent to the API or an LLM.
 

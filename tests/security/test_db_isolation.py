@@ -103,7 +103,9 @@ def test_removed_group_takes_effect_on_next_request(
             assert _titles(s, "chunks") == {"alice-private"}
     finally:
         with owner_engine.begin() as conn:
-            conn.execute(text("INSERT INTO user_groups (user_id, group_id) VALUES (:a, :g)"), params)
+            conn.execute(
+                text("INSERT INTO user_groups (user_id, group_id) VALUES (:a, :g)"), params
+            )
 
 
 FORBIDDEN: list[Any] = [

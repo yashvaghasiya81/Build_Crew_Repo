@@ -315,7 +315,7 @@ def run_sync(ingest_conn: Connection) -> Callable[..., Any]:
         overlap: int = 64,
     ) -> Any:
         # Imported here: until the modules exist, only the tests that sync fail.
-        from rag.ingestion.local_connector import LocalConnector
+        from rag.ingestion.connectors.local import LocalConnector
         from rag.ingestion.service import sync
         from rag.ingestion.sql_store import SqlIngestionStore
 
@@ -405,7 +405,9 @@ class ChatCorpus:
 
 
 @pytest.fixture
-def chat_corpus(owner_engine: Engine, ingest_users: IngestUsers, clean_ingested: None) -> ChatCorpus:
+def chat_corpus(
+    owner_engine: Engine, ingest_users: IngestUsers, clean_ingested: None
+) -> ChatCorpus:
     from tests.chat_fakes import BagOfWordsEmbedder
 
     u = ingest_users

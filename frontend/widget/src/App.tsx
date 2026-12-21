@@ -1,10 +1,10 @@
-// The chat widget shell: launcher button, panel, login (spec 005, restyled by spec 006).
+// The chat widget shell: launcher button, panel, login (spec 010, restyled by spec 011).
 // - The token lives in React state only, never in localStorage/sessionStorage (005 FR-017).
 //   Closing the panel keeps it (the panel is hidden, not unmounted); a page reload drops it.
 // - Logout, or any 401 from the API, clears the token and the conversation (005 FR-018);
 //   a 401 also shows the "session ended" note on the login form (006 FR-020).
 // - All text is rendered as React text nodes (005 FR-016); see Chat.tsx.
-// - Host mode (spec 007, `data-host-session`): the sign-in comes from the host page through
+// - Host mode (spec 012, `data-host-session`): the sign-in comes from the host page through
 //   hostSession; no login form, no Log out here, no chat button until a session is set. A 401
 //   clears it and tells the host; the host clearing it closes the panel and drops the chat.
 
@@ -76,7 +76,7 @@ export default function App({ title, hostMode = false }: { title: string; hostMo
             </button>
           )}
           {token && !hostMode && (
-            // In host mode the host page owns Log out (spec 007 FR-013).
+            // In host mode the host page owns Log out (spec 012 FR-013).
             <button type="button" className="bc-icon-btn" aria-label={TEXT.logOut} title={TEXT.logOut}
                     onClick={async () => { await logout(token); signOut(); }}>
               <LogoutIcon />

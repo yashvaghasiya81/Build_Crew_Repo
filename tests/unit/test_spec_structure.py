@@ -149,7 +149,9 @@ def test_draft_spec_alone_is_valid(tmp_path: Path) -> None:
 
 
 def test_complete_implemented_spec_is_valid(tmp_path: Path) -> None:
-    _make(tmp_path, status="Implemented", plan=GOOD_PLAN, tasks="- [x] T001 test\n- [X] T002 code\n")
+    _make(
+        tmp_path, status="Implemented", plan=GOOD_PLAN, tasks="- [x] T001 test\n- [X] T002 code\n"
+    )
     assert check_specs_dir(tmp_path) == []
 
 

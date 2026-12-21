@@ -1,4 +1,4 @@
-// CubexHR inline icons: one 24 px stroke style, no icon library (spec 007).
+// CubexHR inline icons: one 24 px stroke style, no icon library (spec 012).
 import type { ReactNode } from "react";
 
 function Svg({ children, size = 20 }: { children: ReactNode; size?: number }) {

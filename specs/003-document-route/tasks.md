@@ -164,13 +164,13 @@ data questions get "not available yet".
 ### Core security test (write first, must fail)
 
 - [~] T035 [US7] Invariant 2, cache key includes `acl_version` and SQL answers are never cached: write tests/security/test_cache_security.py with `test_cache_never_crosses_users` (FR-052), `test_acl_revoke_and_resync_invalidates_cache` (FR-053: manifest revoke, 002 sync, ask again → no hit) and `test_only_guarded_document_answers_are_cached` (FR-054)
-  - *Deferred 2026-12-18*: cache and reranker (T035 – T038, P3) are out of the MVP; `cache.enabled` and `reranker.enabled` stay false.
+  - *2026-12-18*: T036 – T038 built and switched on (`cache.enabled`, `reranker.enabled` true); this security test waits for the final testing pass (light mode).
 
 ### Implementation
 
-- [~] T036 [US7] Implement src/rag/cache/base.py, src/rag/cache/redis_cache.py (`cache:{user_id}:{acl_version}:*` entries, cosine ≥ threshold, at most `max_entries_per_user`, TTL) and src/rag/cache/service.py (`NullCache` when disabled); tests first FR-051 and FR-055 in tests/unit/cache/test_semantic_cache.py (plan: Decisions "Semantic cache")
-- [~] T037 [US7] Use the cache in `ChatAssistant` (look up after the input check; store only `kind = answer` on route `vector`) and set `cache_hit` in the audit; test first FR-056 `tests/integration/test_audit.py::test_cache_hit_is_audited`; T035 now passes — depends on T036
-- [~] T038 [P] [US7] Implement src/rag/retrieval/rerank.py (`CrossEncoder("BAAI/bge-reranker-base")`, only reorders the candidates it is given, any error → fused order) and use it in `Retriever` when `reranker.enabled`; tests first FR-057 in tests/security/test_retrieval_acl.py and FR-058 `tests/unit/retrieval/test_rerank.py::test_reranker_failure_falls_back_to_fused_order`
+- [X] T036 [US7] Implement src/rag/cache/base.py, src/rag/cache/redis_cache.py (`cache:{user_id}:{acl_version}:*` entries, cosine ≥ threshold, at most `max_entries_per_user`, TTL) and src/rag/cache/service.py (`NullCache` when disabled); tests first FR-051 and FR-055 in tests/unit/cache/test_semantic_cache.py (plan: Decisions "Semantic cache")
+- [X] T037 [US7] Use the cache in `ChatAssistant` (look up after the input check; store only `kind = answer` on route `vector`) and set `cache_hit` in the audit; test first FR-056 `tests/integration/test_audit.py::test_cache_hit_is_audited`; T035 now passes — depends on T036
+- [X] T038 [P] [US7] Implement src/rag/retrieval/rerank.py (`CrossEncoder("BAAI/bge-reranker-base")`, only reorders the candidates it is given, any error → fused order) and use it in `Retriever` when `reranker.enabled`; tests first FR-057 in tests/security/test_retrieval_acl.py and FR-058 `tests/unit/retrieval/test_rerank.py::test_reranker_failure_falls_back_to_fused_order`
 
 ---
 
