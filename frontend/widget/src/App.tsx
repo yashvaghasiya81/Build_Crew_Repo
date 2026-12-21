@@ -1,0 +1,185 @@
+// The chat widget shell: launcher button, panel, login (spec 005, restyled by spec 006).
+// - The token lives in React state only, never in localStorage/sessionStorage (005 FR-017).
+//   Closing the panel keeps it (the panel is hidden, not unmounted); a page reload drops it.
+// - Logout, or any 401 from the API, clears the token and the conversation (005 FR-018);
+//   a 401 also shows the "session ended" note on the login form (006 FR-020).
+// - All text is rendered as React text nodes (005 FR-016); see Chat.tsx.
+// - Host mode (spec 007, `data-host-session`): the sign-in comes from the host page through
+//   hostSession; no login form, no Log out here, no chat button until a session is set. A 401
+//   clears it and tells the host; the host clearing it closes the panel and drops the chat.
+
+import { FormEvent, KeyboardEvent, useEffect, useRef, useState, useSyncExternalStore } from "react";
+import { LoginRefused, login, logout } from "./api";
+import { TEXT } from "./brand";
+import { ChatView } from "./Chat";
+import { hostSession } from "./hostSession";
+import { ChatIcon, CloseIcon, EyeIcon, LogoMark, LogoutIcon, PlusIcon } from "./icons";
+
+export default function App({ title, hostMode = false }: { title: string; hostMode?: boolean }) {
+  const [open, setOpen] = useState(false);
+  const [ownToken, setToken] = useState<string | null>(null);
+  const [ownEmail, setEmail] = useState("");
+  const host = useSyncExternalStore(hostSession.subscribe, hostSession.get);
+  const token = hostMode ? host?.token ?? null : ownToken;
+  const email = hostMode ? host?.email ?? "" : ownEmail;
+  const [notice, setNotice] = useState<string | null>(null);
+  const [chatNumber, setChatNumber] = useState(0); // bumped by "New chat" to start over
+  const launcher = useRef<HTMLButtonElement>(null);
+  const panel = useRef<HTMLDivElement>(null);
+
+  // Move focus into the panel when it opens (first field, or the question box).
+  useEffect(() => {
+    if (open) panel.current?.querySelector<HTMLElement>("input, textarea")?.focus();
+  }, [open, token, chatNumber]);
+
+  const close = () => {
+    setOpen(false);
+    launcher.current?.focus();
+  };
+
+  const signOut = () => {
+    setToken(null);
+    setEmail("");
+  };
+
+  // Host signed out (or a 401 cleared the host session): close the panel.
+  useEffect(() => {
+    if (hostMode && !host) setOpen(false);
+  }, [hostMode, host]);
+
+  if (hostMode && !host) return null; // nobody signed in on the host page: no chat button
+
+  const onKeyDown = (e: KeyboardEvent) => {
+    if (e.key === "Escape") close();
+  };
+
+  return (
+    <>
+      <div
+        ref={panel}
+        className="bc-panel"
+        role="dialog"
+        aria-label={title}
+        hidden={!open}
+        onKeyDown={onKeyDown}
+      >
+        <header className="bc-header">
+          <LogoMark size={30} />
+          <div className="bc-header-text">
+            <h1>{title}</h1>
+            {token && <span className="bc-who">{email}</span>}
+          </div>
+          {token && (
+            <button type="button" className="bc-icon-btn" aria-label={TEXT.newChat} title={TEXT.newChat}
+                    onClick={() => setChatNumber((n) => n + 1)}>
+              <PlusIcon />
+            </button>
+          )}
+          {token && !hostMode && (
+            // In host mode the host page owns Log out (spec 007 FR-013).
+            <button type="button" className="bc-icon-btn" aria-label={TEXT.logOut} title={TEXT.logOut}
+                    onClick={async () => { await logout(token); signOut(); }}>
+              <LogoutIcon />
+            </button>
+          )}
+          <button type="button" className="bc-icon-btn" aria-label="Close chat" title="Close"
+                  onClick={close}>
+            <CloseIcon />
+          </button>
+        </header>
+
+        {token ? (
+          <ChatView key={`${token}:${chatNumber}`} token={token} email={email}
+                    onUnauthorized={() => {
+                      if (hostMode) hostSession.expired();
+                      else { setNotice(TEXT.sessionEnded); signOut(); }
+                    }} />
+        ) : (
+          <LoginForm notice={notice}
+                     onLogin={(t, e) => { setNotice(null); setToken(t); setEmail(e); }} />
+        )}
+      </div>
+
+      <button
+        ref={launcher}
+        type="button"
+        className={`bc-launcher${open ? " bc-launcher-open" : ""}`}
+        aria-label={open ? "Close chat" : `Open ${title}`}
+        aria-expanded={open}
+        onClick={() => (open ? close() : setOpen(true))}
+      >
+        {open ? <CloseIcon /> : <ChatIcon />}
+      </button>
+    </>
+  );
+}
+
+function LoginForm(props: { notice: string | null; onLogin: (token: string, email: string) => void }) {
+  const [email, setEmail] = useState("");
+  const [password, setPassword] = useState("");
+  const [showPassword, setShowPassword] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+  const errorRef = useRef<HTMLParagraphElement>(null);
+
+  useEffect(() => {
+    if (error) errorRef.current?.focus();
+  }, [error]);
+
+  const submit = async (e: FormEvent) => {
+    e.preventDefault();
+    if (busy) return;
+    setBusy(true);
+    setError(null);
+    try {
+      props.onLogin(await login(email.trim(), password), email.trim());
+    } catch (err) {
+      setError(err instanceof LoginRefused ? TEXT.loginRefused : TEXT.unreachable);
+      setPassword(""); // keep the email, clear the password
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const message = error ?? props.notice;
+
+  return (
+    <form className="bc-login" onSubmit={submit}>
+      <div className="bc-welcome">
+        <h2>{TEXT.welcome}</h2>
+        <p>{TEXT.signInHint}</p>
+      </div>
+      <label className="bc-field">
+        {TEXT.email}
+        <input type="email" name="email" value={email} autoComplete="username" required
+               inputMode="email" spellCheck={false}
+               aria-describedby={message ? "bc-login-message" : undefined}
+               onChange={(e) => setEmail(e.target.value)} />
+      </label>
+      <label className="bc-field">
+        {TEXT.password}
+        <span className="bc-password">
+          <input type={showPassword ? "text" : "password"} name="password" value={password}
+                 autoComplete="current-password" required
+                 aria-describedby={message ? "bc-login-message" : undefined}
+                 onChange={(e) => setPassword(e.target.value)} />
+          <button type="button" className="bc-icon-btn"
+                  aria-label={showPassword ? "Hide password" : "Show password"}
+                  aria-pressed={showPassword}
+                  onClick={() => setShowPassword((s) => !s)}>
+            <EyeIcon off={showPassword} />
+          </button>
+        </span>
+      </label>
+      {message && (
+        <p id="bc-login-message" ref={errorRef} tabIndex={-1} role="alert"
+           className={error ? "bc-message bc-message-error" : "bc-message"}>
+          {message}
+        </p>
+      )}
+      <button type="submit" className="bc-primary-btn" disabled={busy} aria-busy={busy}>
+        {busy ? TEXT.signingIn : TEXT.signIn}
+      </button>
+    </form>
+  );
+}

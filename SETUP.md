@@ -29,7 +29,8 @@ Fill in your own Gemini / Groq / Anthropic API keys in `.env`. Never commit this
 | `redis` | `redis:7-alpine` | Semantic cache + task queue backend. No persistence — fine to lose on restart. | 6379 |
 | `api` | built from repo `Dockerfile` (`python:3.12-slim` + `uv sync`) | FastAPI app, `uvicorn --reload`. Bind-mounts `./src` and `./configs` so local edits apply live. | 8000 |
 | `worker` | same image as `api` | Background task queue (`arq`) — handles ingestion sync jobs. | — |
-| `web` | `web/Dockerfile` (not built yet — comes with the React+Vite implementation) | Chat widget UI. | 5173 |
+| `web` | `frontend/website/Dockerfile` | Cubegle Assistant: full-page chat website. | 5173 |
+| `widget` | `frontend/widget/Dockerfile` | CubexHR HRMS with the embeddable chatbot inside (spec 007). | 5174 |
 
 `api`/`worker` depend on `postgres`/`redis` in `docker-compose.yml`, so a plain `docker compose up`
 starts everything together.
@@ -132,11 +133,44 @@ folder on D: (e.g. `D:\Yash Cubegle\Tools\huggingface`) to keep it off C:.
 
 1. Put provider keys in `.env` (never commit it): `GEMINI_API_KEY=...`, `GROQ_API_KEY=...`.
    Model ids per task are in `configs/models.yaml`; the API refuses to start if one is missing or `TBD`.
-2. Optional: `WIDGET_ORIGIN=http://localhost:5173` in `.env` (the only browser origin allowed by CORS).
+2. Optional: `WIDGET_ORIGIN=http://localhost:5173,http://localhost:5174` in `.env`: the browser origins
+   allowed by CORS, comma-separated (`*` is refused). This is also the default.
 3. Run migrations: `uv run alembic upgrade head` (adds the 0003 chat audit columns).
-4. `docker compose up`, then open the widget at http://localhost:5173 and log in.
+4. `docker compose up`, then open the Cubegle Assistant website at http://localhost:5173 (sign-in
+   page, then the chat page), or the CubexHR HRMS at http://localhost:5174 (sign-in, then the
+   employee's dashboard and profile with the chatbot in the corner, no second sign-in; spec 007).
+   HR values on the HRMS pages other than name and email are sample content.
+   Both share one look (spec 006): `frontend/*/src/tokens.css` and `brand.ts` must stay identical
+   in the two folders. Both bundle the Inter font (`npm install` in each folder).
    The first question downloads the local prompt-injection classifier (about 700 MB) once.
 5. Cache and reranker are off (`cache.enabled` / `reranker.enabled` false in `configs/rag_config.yaml`).
+
+### Embedding the widget in a website
+
+There are two frontends: `frontend/website` (a full-page chat site) and `frontend/widget` (a chat
+button for other websites). The page at http://localhost:5174 is CubexHR, an HRMS that hosts the
+widget the same way any site would. To put the widget on a real site:
+
+1. `cd frontend/widget && npm run build` → one file, `frontend/widget/dist/widget.js`. Host it
+   anywhere the site can load it.
+2. Add to the site's pages, before `</body>`:
+   ```html
+   <script src="https://your-cdn/widget.js" data-build-crew-widget
+           data-api-url="https://your-api-host" data-title="Cubegle Assistant"
+           data-primary-color="#2457c5"></script>
+   ```
+   Only `data-api-url` matters; the title and color are optional.
+3. Add the site's origin to `WIDGET_ORIGIN` in `.env` (comma-separated, e.g.
+   `https://chat.example.com,https://intranet.example.com`) and restart the API; the API accepts
+   browser requests from those origins only.
+4. Optional, for a site that already signs its employees in (as CubexHR does): add
+   `data-host-session` to the script tag and hand over the sign-in, so the chatbot shows no login:
+   ```js
+   window.BuildCrewWidget.setSession({ token, email, onSignedOut }); // after your sign-in
+   window.BuildCrewWidget.clearSession();                           // on your log out
+   ```
+   In this mode the chat button shows only while a session is set; if the API rejects the token,
+   the chatbot clears it and calls `onSignedOut`. Keep the token in memory, never in storage.
 
 ## SQL route (spec 004)
 

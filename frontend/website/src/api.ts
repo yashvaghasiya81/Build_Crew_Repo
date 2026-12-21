@@ -1,0 +1,64 @@
+// Calls to the Build_Crew API (spec 003). The token is passed in by the caller and is
+// never stored here or in browser storage (FR-048).
+
+const API_URL: string = import.meta.env.VITE_API_URL ?? "http://localhost:8000";
+
+export class Unauthorized extends Error {}
+/** Sign-in refused: wrong email or password. */
+export class LoginRefused extends Error {}
+/** The API could not be reached or failed (network error or 5xx). */
+export class ServiceUnavailable extends Error {}
+
+export type Citation = { document_title: string; excerpt: string; kind?: "document" | "table" };
+
+export type ChatResponse = {
+  kind: "answer" | "follow_up" | "no_answer" | "refused" | "withheld";
+  answer: string;
+  citations: Citation[];
+  route: string;
+  follow_up: boolean;
+  note: string | null;
+};
+
+async function post(path: string, body: unknown, token?: string): Promise<Response> {
+  const headers: Record<string, string> = { "Content-Type": "application/json" };
+  if (token) headers.Authorization = `Bearer ${token}`;
+  const res = await fetch(`${API_URL}${path}`, {
+    method: "POST",
+    headers,
+    body: body === undefined ? undefined : JSON.stringify(body),
+  });
+  if (res.status === 401) throw new Unauthorized();
+  return res;
+}
+
+export async function login(email: string, password: string): Promise<string> {
+  let res: Response;
+  try {
+    res = await post("/auth/login", { email, password });
+  } catch (err) {
+    if (err instanceof Unauthorized) throw new LoginRefused();
+    throw new ServiceUnavailable(); // network failure, CORS refusal, server down
+  }
+  if (res.status >= 500) throw new ServiceUnavailable();
+  if (!res.ok) throw new LoginRefused();
+  const data: { access_token: string } = await res.json();
+  return data.access_token;
+}
+
+export async function logout(token: string): Promise<void> {
+  try {
+    await post("/auth/logout", undefined, token);
+  } catch {
+    // Already invalid: nothing more to revoke.
+  }
+}
+
+export async function chat(token: string, question: string, sessionId: string): Promise<ChatResponse> {
+  const res = await post("/chat", { question, session_id: sessionId }, token);
+  if (!res.ok) {
+    const data: { detail?: string } = await res.json().catch(() => ({}));
+    throw new Error(data.detail ?? "Something went wrong. Please try again later.");
+  }
+  return res.json();
+}

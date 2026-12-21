@@ -24,8 +24,9 @@ class Settings(BaseSettings):
     models_config: Path = REPO_ROOT / "configs" / "models.yaml"
     rag_config: Path = REPO_ROOT / "configs" / "rag_config.yaml"
     guardrail_config: Path = REPO_ROOT / "configs" / "guardrail.yaml"
-    # The only browser origin allowed to call the API cross-origin (spec 003 FR-050).
-    widget_origin: str = "http://localhost:5173"
+    # Browser origins allowed to call the API cross-origin, comma-separated (spec 003 FR-050):
+    # the full-page website and the page that hosts the widget.
+    widget_origin: str = "http://localhost:5173,http://localhost:5174"
     # Provider keys for LiteLLM (spec 003). LiteLLM reads them from the process
     # environment; these let a `.env` file supply them when uvicorn runs outside compose.
     # Never logged.

@@ -1,0 +1,20 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="color-scheme" content="dark" />
+    <title>CubexHR</title>
+  </head>
+  <body>
+    <!-- CubexHR, Cubegle Technologies' HR workspace (spec 007): the host page the chatbot is
+         embedded in. It adds the chatbot with the same one script tag any site would use, plus
+         data-host-session so the chatbot reuses CubexHR's sign-in instead of its own login. -->
+    <div id="hrms-root"></div>
+    <!-- In dev, Vite serves src/embed.tsx; `npm run build` turns it into dist/widget.js.
+         Without data-api-url the widget uses VITE_API_URL. Load it first so
+         window.BuildCrewWidget exists before CubexHR signs in. -->
+    <script type="module" src="/src/embed.tsx" data-build-crew-widget data-host-session></script>
+    <script type="module" src="/src/hrms/main.tsx"></script>
+  </body>
+</html>

@@ -189,11 +189,12 @@ def create_app(
         yield
 
     app = FastAPI(title="Build_Crew RAG Assistant", lifespan=lifespan)
-    # Only the widget's origin may call the API from a browser (spec 003 FR-050). The
-    # token travels in the Authorization header, so no cookies or credentials mode.
+    # Only the configured frontend origins (website and widget host) may call the API from a
+    # browser (spec 003 FR-050). The token travels in the Authorization header, so no cookies
+    # or credentials mode.
     app.add_middleware(
         CORSMiddleware,
-        allow_origins=[widget_origin or _widget_origin()],
+        allow_origins=parse_origins(widget_origin or _widget_origin()),
         allow_methods=["GET", "POST"],
         allow_headers=["Authorization", "Content-Type"],
         allow_credentials=False,
@@ -257,12 +258,23 @@ def create_app(
     return app
 
 
+DEFAULT_WIDGET_ORIGINS = "http://localhost:5173,http://localhost:5174"
+
+
 def _widget_origin() -> str:
-    """`WIDGET_ORIGIN` from the environment, else the Vite dev server (tests run
+    """`WIDGET_ORIGIN` from the environment, else the two Vite dev servers (tests run
     without a full `.env`, so this does not load the whole settings)."""
     import os
 
-    return os.environ.get("WIDGET_ORIGIN", "http://localhost:5173")
+    return os.environ.get("WIDGET_ORIGIN", DEFAULT_WIDGET_ORIGINS)
+
+
+def parse_origins(value: str) -> list[str]:
+    """Comma-separated origins → list. A wildcard is refused: CORS stays an explicit allow-list."""
+    origins = [o.strip().rstrip("/") for o in value.split(",") if o.strip()]
+    if not origins or any("*" in o for o in origins):
+        raise ValueError("WIDGET_ORIGIN must list explicit origins, comma-separated, with no '*'")
+    return origins
 
 
 def get_settings_rag_config() -> Path:
