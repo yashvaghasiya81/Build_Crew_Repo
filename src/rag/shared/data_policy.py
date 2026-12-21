@@ -14,6 +14,18 @@ class DataPolicyError(RuntimeError):
     """Raised at startup when the model mapping breaks the data policy."""
 
 
+def enforce_channel_policy(data_mode: DataMode, channel: str) -> None:
+    """Refuse to start an external channel when DATA_MODE=real (spec 006 FR-013).
+
+    Model labels do not cover this: an external channel such as Telegram sees every reply
+    itself, so any real data would leave the company. Fails closed for every channel.
+    """
+    if data_mode == "real":
+        raise DataPolicyError(
+            f"DATA_MODE=real: the {channel} channel is synthetic-data only and will not start"
+        )
+
+
 def enforce_data_policy(data_mode: DataMode, models_config: Path) -> None:
     """Refuse to start if DATA_MODE=real and any task maps to a non-internal model.
 

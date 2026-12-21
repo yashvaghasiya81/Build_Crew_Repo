@@ -5,12 +5,23 @@
 
 intent:
   primary: { provider: gemini, model: gemini-2.5-flash, data_class: synthetic_only }
-  fallback: { provider: groq, model: llama-3.3-70b-versatile, data_class: synthetic_only }
+  fallback: { provider: groq, model: openai/gpt-oss-120b, data_class: synthetic_only }
 
 sql:
   primary: { provider: gemini, model: gemini-2.5-flash, data_class: synthetic_only }
-  fallback: { provider: groq, model: llama-3.3-70b-versatile, data_class: synthetic_only }
+  fallback: { provider: groq, model: openai/gpt-oss-120b, data_class: synthetic_only }
 
 answer:
   primary: { provider: gemini, model: gemini-2.5-flash, data_class: synthetic_only }
-  fallback: { provider: groq, model: llama-3.3-70b-versatile, data_class: synthetic_only }
+  fallback: { provider: groq, model: openai/gpt-oss-120b, data_class: synthetic_only }
+
+# Free-tier limits seen 2026-12-19: Gemini 2.5 Flash ~500 requests/day (resets daily);
+# Groq openai/gpt-oss-120b 100 requests/day; openai/gpt-oss-20b fails Groq's JSON check;
+# qwen/qwen3.8-27b allows only 1,000 output tokens/min; Groq's llama models are retired.
+
+# Spec 005: the optional eval judge (`uv run python -m evals.run --judge` only). A different
+# model family from the answer model (Qwen), so a model never grades its own answers.
+# Used by evals/ only; the app's own pipeline never calls it.
+judge:
+  primary: { provider: groq, model: openai/gpt-oss-120b, data_class: synthetic_only }
+  fallback: { provider: groq, model: openai/gpt-oss-20b, data_class: synthetic_only }

@@ -9,24 +9,33 @@ embedding:
 
 reranker:
   model: BAAI/bge-reranker-base
-  enabled: false            # spec 003 P3: off by default
+  enabled: false            # spec 003 P3. Off: fused order is used (memory limit on this PC). Scores only retrieval.rerank_candidates chunks when on
+  max_length: 256           # tokens per (question, chunk) pair; cuts CPU time about in half vs 512
+  batch_size: 16
 
 retrieval:
   top_k: 8
   rrf_k: 60
   hnsw_iterative_scan: relaxed_order
   candidates_multiplier: 4  # each search (semantic, keyword) fetches multiplier * top_k rows
+  rerank_candidates: 16     # fused chunks the reranker scores; the top_k best go to the answer model
   hnsw_ef_search: 100
   excerpt_chars: 240        # citation excerpt length, cut from the stored chunk text
 
 cache:
-  enabled: false            # spec 003 P3: off by default
+  enabled: true             # spec 003 P3; Redis, keyed by user id + acl_version
   similarity_threshold: 0.95
   ttl_seconds: 3600
   max_entries_per_user: 200
 
 chat:
   max_question_chars: 2000
+
+# Per-user limits in Redis (product brief "Rate limit"). Over a limit, /chat answers 429.
+rate_limit:
+  enabled: true
+  requests_per_minute: 20
+  tokens_per_day: 200000    # model tokens per user per UTC day (cache hits cost 0)
 
 intent:
   confidence_threshold: 0.6
@@ -57,3 +66,10 @@ conversation:
 
 latency_budget:
   p95_seconds: 6
+
+# Scheduled sync (worker: `uv run arq rag.ingestion.worker.WorkerSettings`, on the host).
+sync:
+  schedule:
+    enabled: true
+    every_minutes: 30       # must divide 60
+    run_at_startup: true

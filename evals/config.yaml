@@ -1,0 +1,9 @@
+# Eval configuration (spec 005). Judge is off unless `--judge` is passed.
+pause_seconds: 4          # between questions (Gemini free tier: 15 requests/min)
+retries: 2                # extra attempts when a question's pipeline call fails (provider 503/timeout)
+k_values: [1, 3, 8]          # recall@k, precision@k, nDCG@k
+suites: [security, routing, retrieval, generation, sql, conversation, robustness, cache, ops]
+judge:
+  throttle_seconds: 2.5       # slept before each uncached judge call (free-tier limits)
+  timeout_seconds: 60        # per judge call, before the router's fallback runs
+  context_precision_k: 3     # chunks judged for context precision (cost cap)

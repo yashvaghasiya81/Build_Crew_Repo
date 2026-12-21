@@ -31,8 +31,6 @@ from rag.ingestion.base import (
 )
 from rag.ingestion.tables import PREDEFINED_TABLES, TableRejected, TableSpec
 
-SOURCE = "local"
-
 _OLD_ACL = text(
     "SELECT id, allowed_users, allowed_groups FROM documents "
     "WHERE source = :source AND source_id = :sid FOR UPDATE"
@@ -61,8 +59,11 @@ def _vector(values: Sequence[float]) -> str:
 
 
 class SqlIngestionStore:
-    def __init__(self, conn: Connection) -> None:
+    """Store for one source: every read, write and delete is scoped to `source` (spec 008, FR-013)."""
+
+    def __init__(self, conn: Connection, source: str = "local") -> None:
         self._conn = conn
+        self.source = source
 
     # -- lock and reads --------------------------------------------------------------
 
@@ -87,10 +88,10 @@ class SqlIngestionStore:
         with self._conn.begin():
             rows = self._conn.execute(
                 text(
-                    "SELECT id, source_id, content_hash, allowed_users, allowed_groups "
+                    "SELECT id, source_id, content_hash, allowed_users, allowed_groups, title "
                     "FROM documents WHERE source = :source"
                 ),
-                {"source": SOURCE},
+                {"source": self.source},
             ).all()
         return {
             r.source_id: StoredDocument(
@@ -99,34 +100,46 @@ class SqlIngestionStore:
                 content_hash=r.content_hash,
                 allowed_users=tuple(r.allowed_users),
                 allowed_groups=tuple(r.allowed_groups),
+                title=r.title,
             )
             for r in rows
         }
 
     def resolve_users(self, emails: Sequence[str]) -> dict[str, uuid.UUID]:
+        """Keys are lower-cased emails: matching ignores case (spec 008, FR-008). An email
+        that matches more than one user is left out, so the file fails closed."""
         if not emails:
             return {}
+        wanted = sorted({e.lower() for e in emails})
         with self._conn.begin():
             rows = self._conn.execute(
-                text("SELECT email, id FROM users WHERE email = ANY(:emails)"),
-                {"emails": list(emails)},
+                text(
+                    "SELECT lower(email) AS email, id FROM users WHERE lower(email) = ANY(:emails)"
+                ),
+                {"emails": wanted},
             ).all()
-        return {r.email: r.id for r in rows}
+        found: dict[str, list[uuid.UUID]] = {}
+        for r in rows:
+            found.setdefault(r.email, []).append(r.id)
+        return {email: ids[0] for email, ids in found.items() if len(ids) == 1}
 
     def resolve_groups(self, names: Sequence[str]) -> dict[str, uuid.UUID]:
+        """Keys are group names exactly as the source gives them: group names are not
+        case-folded, so `HR` and `hr` stay two different groups (spec 002)."""
         if not names:
             return {}
+        wanted = sorted(set(names))
         with self._conn.begin():
             rows = self._conn.execute(
                 text("SELECT name, id FROM groups WHERE name = ANY(:names)"),
-                {"names": list(names)},
+                {"names": wanted},
             ).all()
         return {r.name: r.id for r in rows}
 
     # -- document changes (one transaction each) -------------------------------------
 
     def _old(self, source_id: str) -> Any:
-        return self._conn.execute(_OLD_ACL, {"source": SOURCE, "sid": source_id}).one_or_none()
+        return self._conn.execute(_OLD_ACL, {"source": self.source, "sid": source_id}).one_or_none()
 
     def _bump(self, users: set[uuid.UUID], groups: set[uuid.UUID]) -> None:
         if users or groups:
@@ -144,7 +157,7 @@ class SqlIngestionStore:
                         "CAST(:users AS uuid[]), CAST(:groups AS uuid[])) RETURNING id"
                     ),
                     {
-                        "source": SOURCE,
+                        "source": self.source,
                         "sid": change.source_id,
                         "title": change.title,
                         "hash": change.content_hash,
@@ -214,6 +227,17 @@ class SqlIngestionStore:
                 set(old.allowed_groups) | set(allowed_groups),
             )
 
+    def update_title(self, source_id: str, title: str) -> None:
+        """Rename only: the document keeps its chunks and access; no `acl_version` bump."""
+        with self._conn.begin():
+            old = self._old(source_id)
+            if old is None:
+                return
+            self._conn.execute(
+                text("UPDATE documents SET title = :title, updated_at = now() WHERE id = :doc"),
+                {"title": title, "doc": old.id},
+            )
+
     def delete_document(self, source_id: str) -> None:
         with self._conn.begin():
             old = self._old(source_id)
@@ -252,16 +276,20 @@ class SqlIngestionStore:
             ),
             {"t": f"rag.{spec.name}", "col": spec.owner_column},
         ).first()
-        quals = self._conn.execute(
-            text(
-                "SELECT p.qual FROM pg_policies p "
-                "WHERE p.schemaname = 'rag' AND p.tablename = :name "
-                "AND p.permissive = 'PERMISSIVE' AND p.cmd IN ('SELECT', 'ALL') "
-                "AND EXISTS (SELECT 1 FROM unnest(p.roles) r WHERE r = 'public' "
-                "OR (r <> 'public' AND pg_has_role('rag_reader', r, 'MEMBER')))"
-            ),
-            {"name": spec.name},
-        ).scalars().all()
+        quals = (
+            self._conn.execute(
+                text(
+                    "SELECT p.qual FROM pg_policies p "
+                    "WHERE p.schemaname = 'rag' AND p.tablename = :name "
+                    "AND p.permissive = 'PERMISSIVE' AND p.cmd IN ('SELECT', 'ALL') "
+                    "AND EXISTS (SELECT 1 FROM unnest(p.roles) r WHERE r = 'public' "
+                    "OR (r <> 'public' AND pg_has_role('rag_reader', r, 'MEMBER')))"
+                ),
+                {"name": spec.name},
+            )
+            .scalars()
+            .all()
+        )
         expected = f"({spec.owner_column} = app_current_user())"
         if has_owner is None or not quals or any(q != expected for q in quals):
             raise TableRejected(SkipReason.BAD_TABLE)

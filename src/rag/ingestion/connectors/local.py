@@ -8,7 +8,15 @@ can pull in files from elsewhere (e.g. the canary register).
 import os
 from pathlib import Path
 
-from rag.ingestion.base import FileKind, Manifest, ManifestUnusable, SourceFile, SourceMissing
+from rag.ingestion.base import (
+    FileKind,
+    Manifest,
+    ManifestUnusable,
+    SkipReason,
+    SourceAcl,
+    SourceFile,
+    SourceMissing,
+)
 from rag.ingestion.manifest import parse_manifest
 from rag.ingestion.parse import DOCUMENT_SUFFIXES, suffix
 
@@ -30,9 +38,35 @@ def _is_link(path: Path) -> bool:
 
 
 class LocalConnector:
+    source = "local"
+
     def __init__(self, root: Path, manifest_name: str = DEFAULT_MANIFEST) -> None:
         self.root = Path(root)
         self.manifest_name = manifest_name
+        self._manifest: Manifest | None = None
+
+    @property
+    def manifest(self) -> Manifest:
+        if self._manifest is None:
+            self._manifest = self.read_manifest()
+        return self._manifest
+
+    def load(self) -> None:
+        """Read the manifest once per sync; `ManifestUnusable` aborts the sync and a missing
+        folder raises `SourceMissing` (FR-024)."""
+        if not self.root.is_dir():
+            raise SourceMissing("source folder does not exist")
+        self._manifest = self.read_manifest()
+
+    def read_acl(self, file: SourceFile) -> SourceAcl:
+        """Grants from `_access.yaml` (spec 002): no entry or an unreadable entry skips the file."""
+        manifest = self.manifest
+        if file.path in manifest.unreadable:
+            return SourceAcl(skip=SkipReason.UNREADABLE_ENTRY)
+        entry = manifest.documents.get(file.path)
+        if entry is None:
+            return SourceAcl(skip=SkipReason.NO_MANIFEST_ENTRY)
+        return SourceAcl(emails=entry.users, groups=entry.groups)
 
     def list_files(self) -> list[SourceFile]:
         if not self.root.is_dir():

@@ -44,7 +44,7 @@ class Retriever:
             keyword = self._search.keyword(session, user, question, n)
         fused = reciprocal_rank_fusion(
             [semantic, keyword],
-            k=n if self._reranker is not None else self._config.top_k,
+            k=self._config.rerank_candidates if self._reranker is not None else self._config.top_k,
             rrf_k=self._config.rrf_k,
         )
         if self._reranker is None:

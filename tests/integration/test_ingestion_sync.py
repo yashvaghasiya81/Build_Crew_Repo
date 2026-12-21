@@ -361,7 +361,7 @@ def test_concurrent_sync_is_refused(
 
 
 def _sync_with_register(root: Path, conn: Connection, register_path: Path) -> Any:
-    from rag.ingestion.local_connector import LocalConnector
+    from rag.ingestion.connectors.local import LocalConnector
     from rag.ingestion.service import sync
     from rag.ingestion.sql_store import SqlIngestionStore
 

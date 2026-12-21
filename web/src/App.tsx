@@ -5,7 +5,7 @@
 // - Logout, or any 401 from the API, clears the token and the conversation (FR-049).
 
 import { FormEvent, useEffect, useRef, useState } from "react";
-import { ChatResponse, Unauthorized, chat, login, logout } from "./api";
+import { ChatResponse, TelegramLink, Unauthorized, chat, connectTelegram, login, logout } from "./api";
 
 type Message =
   | { id: number; role: "user"; text: string }
@@ -100,6 +100,23 @@ function ChatView(props: {
   const sessionId = useRef(newSessionId());
   const nextId = useRef(1);
   const bottom = useRef<HTMLDivElement>(null);
+  const [telegram, setTelegram] = useState<{ link: string | null; error?: string } | null>(null);
+
+  const connect = async () => {
+    setTelegram(null);
+    try {
+      const data: TelegramLink = await connectTelegram(props.token);
+      // Only a t.me link is ever shown as a link; anything else is treated as no link.
+      const safe = data.telegram_link?.startsWith("https://t.me/") ? data.telegram_link : null;
+      setTelegram({ link: safe, error: safe ? undefined : "Telegram is not set up yet." });
+    } catch (err) {
+      if (err instanceof Unauthorized) {
+        props.onUnauthorized();
+        return;
+      }
+      setTelegram({ link: null, error: err instanceof Error ? err.message : "Something went wrong." });
+    }
+  };
 
   // Braces matter: newer browsers return a Promise from scrollIntoView, and React would
   // call a returned value as the effect's cleanup ("destroy is not a function").
@@ -139,8 +156,21 @@ function ChatView(props: {
       <header>
         <h1>Build_Crew Assistant</h1>
         <span className="who">{props.email}</span>
+        <button className="secondary" onClick={connect}>Connect Telegram</button>
         <button className="secondary" onClick={props.onLogout}>Log out</button>
       </header>
+      {telegram && (
+        <p className="hint">
+          {telegram.link ? (
+            <>
+              Tap to open the bot and finish connecting (valid for 5 minutes):{" "}
+              <a href={telegram.link} target="_blank" rel="noopener noreferrer">Open Telegram</a>
+            </>
+          ) : (
+            telegram.error
+          )}
+        </p>
+      )}
       <section className="messages" aria-live="polite">
         {messages.length === 0 && (
           <p className="hint">Ask about company documents or your own records.</p>

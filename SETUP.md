@@ -27,11 +27,12 @@ Fill in your own Gemini / Groq / Anthropic API keys in `.env`. Never commit this
 |---|---|---|---|
 | `postgres` | `pgvector/pgvector:pg16` | Postgres 16 with pgvector pre-installed. DB `rag_assistant`, user `rag_app`. Data persists in the `pgdata` volume. | 5432 |
 | `redis` | `redis:7-alpine` | Semantic cache + task queue backend. No persistence — fine to lose on restart. | 6379 |
-| `api` | built from repo `Dockerfile` (`python:3.12-slim` + `uv sync`) | FastAPI app, `uvicorn --reload`. Bind-mounts `./src` and `./configs` so local edits apply live. | 8000 |
-| `worker` | same image as `api` | Background task queue (`arq`) — handles ingestion sync jobs. | — |
-| `web` | `web/Dockerfile` (not built yet — comes with the React+Vite implementation) | Chat widget UI. | 5173 |
+| `api` | built from repo `Dockerfile` (`python:3.12-slim` + `uv sync`) | FastAPI app (uvicorn with `--proxy-headers`, so logs show the client IP the gateway forwards). Bind-mounts `./src` and `./configs` so local edits apply live. | none (gateway: `/api`) |
+| (no `worker` service) | — | The scheduled sync runs on the host: `uv run arq rag.ingestion.worker.WorkerSettings` (it needs `.env.ingest`, which no compose service may hold). | — |
+| `web` | `web/Dockerfile` (Vite build + preview) | Chat widget UI. Calls the API at the relative `/api`. | 127.0.0.1:5173 |
+| `gateway` | `nginx:alpine` + `nginx/nginx.conf` | API gateway (spec 009), the one entry point: `/` → web, `/api/...` → api (prefix removed), `/telegram/webhook` → telegram-webhook. Per-IP limit, 1 MB body cap, 120 s timeout, security headers. JWT, per-user limit, CORS and ACLs stay in the API. | 80 |
 
-`api`/`worker` depend on `postgres`/`redis` in `docker-compose.yml`, so a plain `docker compose up`
+`api` depends on `postgres`/`redis` in `docker-compose.yml`, so a plain `docker compose up`
 starts everything together.
 
 ## 4. Host machine only
@@ -53,7 +54,7 @@ docker compose up postgres redis
   and teammates connect as `rag_app`, which sees no rows until a request sets its user.
 - Seed synthetic data once (spec `002-ingestion`), against this DB.
 
-The host can also run their own `api`/`worker`/`web` locally with a plain `docker compose up`
+The host can also run their own `api`/`web` locally with a plain `docker compose up`
 (it reuses the same `postgres`/`redis` containers for its own dev work).
 
 ## 5. Everyone else's machine
@@ -66,7 +67,7 @@ REDIS_URL=redis://<host-LAN-IP>:6379/0
 
 Then:
 ```
-docker compose up --no-deps api worker web
+docker compose up --no-deps api web
 ```
 (`--no-deps` stops Compose from also starting your own local `postgres`/`redis`.)
 
@@ -134,9 +135,10 @@ folder on D: (e.g. `D:\Yash Cubegle\Tools\huggingface`) to keep it off C:.
    Model ids per task are in `configs/models.yaml`; the API refuses to start if one is missing or `TBD`.
 2. Optional: `WIDGET_ORIGIN=http://localhost:5173` in `.env` (the only browser origin allowed by CORS).
 3. Run migrations: `uv run alembic upgrade head` (adds the 0003 chat audit columns).
-4. `docker compose up`, then open the widget at http://localhost:5173 and log in.
+4. `docker compose up`, then open the widget at http://localhost (gateway) and log in.
    The first question downloads the local prompt-injection classifier (about 700 MB) once.
-5. Cache and reranker are off (`cache.enabled` / `reranker.enabled` false in `configs/rag_config.yaml`).
+5. Cache and reranker are on (`cache.enabled` / `reranker.enabled` in `configs/rag_config.yaml`;
+   set either to `false` to switch it off). The first question downloads the reranker model once.
 
 ## SQL route (spec 004)
 
@@ -154,6 +156,22 @@ Data questions ("How many leave days did I take this year?") run generated SQL a
 3. Fill in the `sql` task's model ids in `configs/models.yaml` (as for `intent` and `answer`).
    The limits (`max_rows`, `statement_timeout_seconds`, the denied-function list) are in the
    `sql:` block of `configs/rag_config.yaml`.
+
+## Cloud document sources (spec 008)
+
+Google Drive and OneDrive for Business are read-only sources, enabled per source in
+`configs/sources.yaml` (`enabled: true`, plus the folder or drive id). Their keys go only in
+`.env.ingest`, never in `sources.yaml` or the API environment. Names used by the code:
+
+- Google Drive: `GDRIVE_SERVICE_ACCOUNT_FILE` (path to a read-only service account key).
+- OneDrive for Business: `ONEDRIVE_TENANT_ID`, `ONEDRIVE_CLIENT_ID`, `ONEDRIVE_CLIENT_SECRET`
+  (app-only, `Files.Read.All` and `Sites.Read.All`).
+
+Run one source with `uv run python -m rag.ingestion sync --source gdrive`, or all enabled sources
+with `uv run python -m rag.ingestion sync`. Users are matched by email and groups by exact name;
+a file shared with anyone who is not in `rag.users` or `rag.groups` is skipped and listed in the
+report. Scanned PDFs need the `tesseract` binary (the worker image installs it). Personal
+OneDrive accounts are not supported yet.
 
 ## Known issues
 
