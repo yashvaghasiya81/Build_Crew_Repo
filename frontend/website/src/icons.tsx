@@ -29,6 +29,17 @@ export const LogoutIcon = () => (
 export const SendIcon = () => (
   <svg {...base}><path d="M4 12l16-8-6 16-2-7-8-1z" /></svg>
 );
+/** Telegram's mark: a white paper plane on a blue circle, so the button reads as Telegram
+ *  even when its label is hidden on phones. */
+export const TelegramIcon = () => (
+  <svg width={20} height={20} viewBox="0 0 24 24" aria-hidden="true">
+    <circle cx="12" cy="12" r="12" fill="#229ED9" />
+    <path
+      fill="#fff"
+      d="M5.4 11.7l11.6-4.5c.5-.2 1 .1.8.9l-2 9.3c-.1.7-.5.8-1.1.5l-3-2.2-1.5 1.4c-.2.2-.3.3-.6.3l.2-3.1 5.6-5.1c.2-.2 0-.3-.4-.1l-6.9 4.4-3-.9c-.6-.2-.7-.6.3-.9z"
+    />
+  </svg>
+);
 export const CopyIcon = () => (
   <svg {...base} width={14} height={14}>
     <rect x="9" y="9" width="11" height="11" rx="2" />

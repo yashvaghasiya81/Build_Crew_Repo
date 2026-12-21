@@ -4,7 +4,7 @@
 import { FormEvent, KeyboardEvent, useEffect, useRef, useState } from "react";
 import { ChatResponse, Citation, TelegramLink, Unauthorized, chat, connectTelegram } from "./api";
 import { EXAMPLE_QUESTIONS, PRODUCT_NAME, TEXT, greeting, sourceLabel } from "./brand";
-import { CopyIcon, LogoMark, LogoutIcon, PlusIcon, SendIcon } from "./icons";
+import { CopyIcon, LogoMark, LogoutIcon, PlusIcon, SendIcon, TelegramIcon } from "./icons";
 
 type Message =
   | { id: number; role: "user"; text: string }
@@ -64,8 +64,8 @@ export function ChatPage(props: {
                   onClick={() => setChatNumber((n) => n + 1)}>
             <PlusIcon /> <span>{TEXT.newChat}</span>
           </button>
-          <button type="button" className="ghost-button" onClick={connect}>
-            <span>Connect Telegram</span>
+          <button type="button" className="ghost-button" aria-label="Connect Telegram" onClick={connect}>
+            <TelegramIcon /> <span>Connect Telegram</span>
           </button>
           <span className="account" title={props.email}>
             <span className="avatar" aria-hidden="true">{initial}</span>
