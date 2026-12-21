@@ -138,6 +138,9 @@ data questions get "not available yet".
   - *Skipped 2026-12-18*: light testing mode (no Playwright).
 - [X] T031 [US5] Implement web/src/api.ts and web/src/App.tsx (login form, chat list, citations with title and excerpt, logout; token in React state only; text nodes only; a 401 clears state and shows login); T030 now passes — depends on T029, T030
 - [X] T032 [P] [US5] Add `CORSMiddleware(allow_origins=[settings.widget_origin])` to src/rag/api/main.py; test first FR-050 `tests/security/test_chat_security.py::test_only_widget_origin_is_allowed`
+- [X] T044 [US5] Make the widget embeddable: frontend/widget/src/embed.tsx (Shadow DOM mount, `data-*` config), Vite library build to `dist/widget.js`, index.html as a demo host page (spec 005)
+- [X] T045 [US5] Chat button + panel (hidden, not unmounted, when closed; Esc closes; phone full-screen), login with show-password, example questions, auto-growing textarea, typing indicator, collapsible sources with Document/Table tag, copy, retry, new chat (spec 005) in frontend/widget/src/App.tsx, Chat.tsx, styles.css
+- [X] T046 [US5] Split the frontends: `web/` → `frontend/website/` (original full-page chat, `web` service :5173) and `frontend/widget/` (embeddable chatbot, `widget` service :5174); `WIDGET_ORIGIN` takes a comma-separated list (spec 005 FR-019 – FR-020; FR-050 test covers both origins and refuses `*`)
 
 ---
 

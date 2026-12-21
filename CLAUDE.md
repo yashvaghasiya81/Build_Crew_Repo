@@ -58,7 +58,8 @@ Do every step in the main session.
 ## Commands
 - `uv run ruff check . && uv run mypy src && uv run pytest` — must exit 0 before any PR (once per spec, not per task).
 - `uv run pytest tests/security` — must pass standalone.
-- `docker compose up` — postgres (pgvector), redis, api, worker, web.
+- `docker compose up` — postgres (pgvector), redis, api, worker, web (full-page chat site,
+  `frontend/website`, :5173), widget (embeddable chatbot, `frontend/widget`, :5174).
 
 ## Data policy
 Only synthetic data may reach free-tier LLM APIs. `configs/models.yaml` marks every model's

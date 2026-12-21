@@ -1,0 +1,71 @@
+/* Cubegle Assistant design tokens (spec 011). This file is IDENTICAL in frontend/website/src and
+   frontend/widget/src: edit both together. Declared on :root (website page) and :host (widget
+   Shadow DOM) so one file serves both. */
+
+:root, :host {
+  /* Color */
+  --c-primary: #3b3be6;
+  --c-on-primary: #ffffff;
+  --c-ink: #16171d;
+  --c-surface: #ffffff;
+  --c-page: #f1f2f6;
+  --c-line: #d9dbe3;
+  --c-field: #8a8fa0;
+  --c-muted: #5f6370;
+  --c-tint: #ececfd;
+  --c-good: #1e7a4c;
+  --c-good-tint: #e6f3ec;
+  --c-bad: #b42318;
+  --c-bad-tint: #fdeceb;
+
+  /* Type (sizes in px so the widget is not affected by the host page's root font size) */
+  --t-xs: 13px;
+  --t-sm: 15px;
+  --t-md: 16px;
+  --t-lg: 20px;
+  --t-xl: 28px;
+  --t-2xl: 40px;
+  --lh-body: 1.55;
+  --lh-tight: 1.2;
+  --w-regular: 400;
+  --w-medium: 500;
+  --w-bold: 650;
+
+  /* Shape and space (4 px scale) */
+  --r-sm: 8px;
+  --r-md: 12px;
+  --r-lg: 20px;
+  --r-pill: 999px;
+  --s-1: 4px;
+  --s-2: 8px;
+  --s-3: 12px;
+  --s-4: 16px;
+  --s-5: 24px;
+  --s-6: 32px;
+  --s-7: 48px;
+  --shadow-card: 0 1px 2px rgb(22 23 29 / 6%), 0 8px 24px rgb(22 23 29 / 6%);
+  --shadow-float: 0 12px 40px rgb(22 23 29 / 18%), 0 2px 8px rgb(22 23 29 / 8%);
+  --target: 44px; /* minimum control size on touch screens */
+  --focus: 0 0 0 3px var(--c-surface), 0 0 0 5px var(--c-primary);
+  --ease-out: cubic-bezier(0.2, 0.8, 0.2, 1);
+}
+
+@media (prefers-color-scheme: dark) {
+  :root, :host {
+    --c-primary: #9ea0ff;
+    --c-on-primary: #111218;
+    --c-ink: #ecedf3;
+    --c-surface: #1b1c24;
+    --c-page: #111218;
+    --c-line: #2e303b;
+    --c-field: #6f7384;
+    --c-muted: #a4a8b6;
+    --c-tint: #262849;
+    --c-good: #6fd3a0;
+    --c-good-tint: #16301f;
+    --c-bad: #ff9b92;
+    --c-bad-tint: #3a1b19;
+    --shadow-card: 0 1px 2px rgb(0 0 0 / 40%);
+    --shadow-float: 0 12px 40px rgb(0 0 0 / 55%);
+  }
+}

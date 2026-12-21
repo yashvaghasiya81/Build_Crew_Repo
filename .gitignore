@@ -21,8 +21,8 @@ data/processed/*
 !data/processed/.gitkeep
 
 # Node / web
-web/node_modules/
-web/dist/
+frontend/*/node_modules/
+frontend/*/dist/
 
 # Claude Code personal overrides
 CLAUDE.local.md

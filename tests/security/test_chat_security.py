@@ -16,7 +16,7 @@ from rag.access import (
     InMemoryUserGroupStore,
     LocalJWTProvider,
 )
-from rag.api.main import create_app
+from rag.api.main import create_app, parse_origins
 from rag.assistant import ChatAssistant, responses
 from tests.chat_fakes import FakeRetrieveStep, chunk, fake_steps
 from tests.conftest import CHAT_JWT_SECRET, ChatApp, ChatCorpus
@@ -161,10 +161,14 @@ def test_internal_failures_return_the_generic_error(step: str) -> None:
 
 
 @pytest.mark.spec("003", "FR-050")
+@pytest.mark.spec("010", "FR-019", "FR-020")
 def test_only_widget_origin_is_allowed() -> None:
     client, _, _ = _client_with_fakes()
     preflight = {"Access-Control-Request-Method": "POST"}
-    good = client.options("/chat", headers={"Origin": "http://localhost:5173", **preflight})
+    for origin in ("http://localhost:5173", "http://localhost:5174"):  # website, widget host
+        good = client.options("/chat", headers={"Origin": origin, **preflight})
+        assert good.headers.get("access-control-allow-origin") == origin
     bad = client.options("/chat", headers={"Origin": "https://evil.example", **preflight})
-    assert good.headers.get("access-control-allow-origin") == "http://localhost:5173"
     assert "access-control-allow-origin" not in bad.headers
+    with pytest.raises(ValueError):
+        parse_origins("http://localhost:5173,*")

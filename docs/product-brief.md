@@ -50,7 +50,8 @@ Build_Crew/
 ├── src/rag/
 │   ├── shared/  access/  api/                         # built (spec 001)
 │   └── ingestion/ retrieval/ routing/ generation/ cache/ guardrail/ sql/ assistant/   # created by their specs
-├── scripts/  evals/  web/                             # created by their specs
+├── scripts/  evals/                                   # created by their specs
+├── frontend/{website,widget}/                         # full-page chat site + embeddable chatbot
 ├── tests/{unit,integration,security}/
 └── docs/product-brief.md  (this file)
 ```
@@ -79,7 +80,7 @@ imported by any module, so ingestion, retrieval and cache all use the same embed
 |---|---|---|---|
 | `001-foundation` | `shared/` (settings, db, migrations, roles, RLS, audit, logging), `access/`, `api/` auth | 401 for missing/bad/expired/revoked JWT; RLS blocks cross-user rows and chunks even without the app filter; a group removed in the DB takes effect next request | ✅ Built (PRs #4–#6), spec backfilled |
 | `002-ingestion` | `scripts/gen_synthetic_data.py` (4 users, 2 groups, a canary token per user in private docs and rows); `ingestion/` (local connector, parse, chunk, `shared/embeddings`, chunk ACL, table loader + catalog, delete/ACL sync that bumps `acl_version`) | ACL captured on chunks; a deleted file is removed; an ACL change reaches the chunks and bumps `acl_version` | ⬜ Next |
-| `003-document-route` | `retrieval/` (hybrid + RRF + rerank, iterative scan), `routing/` (ADK intent agent), `generation/` (answer agent + citations), `cache/`, `guardrail/`, `assistant/`, `api/` `/chat`, `web/` widget | a restrictive ACL still gets k results; the cache never crosses users or survives an ACL revoke; injected document text doesn't change behavior; each guardrail category is masked; `EXPLAIN ANALYZE` shows HNSW under RLS | ✅ Built (cache and reranker deferred) |
+| `003-document-route` | `retrieval/` (hybrid + RRF + rerank, iterative scan), `routing/` (ADK intent agent), `generation/` (answer agent + citations), `cache/`, `guardrail/`, `assistant/`, `api/` `/chat`, `frontend/` website + widget | a restrictive ACL still gets k results; the cache never crosses users or survives an ACL revoke; injected document text doesn't change behavior; each guardrail category is masked; `EXPLAIN ANALYZE` shows HNSW under RLS | ✅ Built (cache and reranker deferred) |
 | `004-sql-route` | `sql/` (validator, executor), ADK SQL agent, both-route merging, wrong-route fallback; DB-level `EXECUTE` revokes for `rag_reader` | DELETE, multi-statement, data-modifying CTEs, denied functions and off-catalog tables are rejected; generated SQL never sees other users' rows; SQL answers are not cached | ✅ Built (manual walkthrough with real models pending) |
 | `005-evals` | `evals/` golden dataset (66 drafted items, target ~150), every layer scored (security, routing, retrieval, generation, SQL, conversation, robustness, cache, ops), optional Groq judge (`--judge`), Phoenix dashboard (profile `evals`), gates from `evals/thresholds.yaml` | security counts = 0 (canary leaks, ACL violations, injection, unmasked values, row scope, cache); route accuracy, recall@8, faithfulness, p95 | 🟡 Built, live run pending (see spec 005) |
 | `006-telegram-integration` | `telegram/` channel adapter (link-code login, direct-message Q&A through `POST /chat`, polling in dev, webhook in prod); `access/` link codes and `POST /auth/telegram/redeem` | a link code works once and expires; redeem needs the bot secret; an unlinked chat never reaches `/chat`; no access and no data reply identically; bot logs hold no question or answer text. **Synthetic data only**: the bot refuses to start with `DATA_MODE=real` (replies pass through Telegram's servers) | ⬜ |

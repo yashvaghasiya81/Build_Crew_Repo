@@ -118,11 +118,13 @@ and confirm the fallback takes over". It is not needed to prove access control.
 
 ---
 
-### User Story 5 - A simple chat widget for the demo (Priority: P2)
+### User Story 5 - A chat widget embedded in a website (Priority: P2)
 
-A user opens the web page, logs in with email and password, types questions, and sees answers with
-their citations (document name and a short excerpt). Logging out, or the token expiring, returns
-them to the login screen.
+A website adds the widget with one script tag. A user clicks the chat button in the corner, logs
+in with email and password inside the panel, types questions (or picks an example question), and
+sees answers with their citations (document name and a short excerpt, shown on request). Closing
+and reopening the panel keeps the conversation. Logging out, or the token expiring, returns them
+to the login screen.
 
 **Why this priority**: The demo runs in the widget, but the API in Stories 1-3 is fully testable
 without it.
@@ -285,7 +287,8 @@ Terms used below:
 - **FR-047**: THE SYSTEM SHALL display answers, follow-up questions and excerpts in the widget as literal text, never as markup or script. — *Test*: `tests/integration/test_widget.py::test_answer_markup_is_shown_as_text`
 - **FR-048**: THE SYSTEM SHALL keep the widget's token in page memory only, never in browser storage that survives a reload. — *Test*: `tests/integration/test_widget.py::test_token_is_not_persisted_in_browser_storage`
 - **FR-049**: WHEN the user logs out in the widget or the API returns 401, THE SYSTEM SHALL show the login screen and clear the conversation on screen. — *Test*: `tests/integration/test_widget.py::test_logout_and_401_return_to_login`
-- **FR-050**: IF a browser request comes from an origin other than the configured widget origin, THEN THE SYSTEM SHALL not allow it cross-origin. — *Test*: `tests/security/test_chat_security.py::test_only_widget_origin_is_allowed`
+- **FR-050**: IF a browser request comes from an origin other than the configured frontend origins, THEN THE SYSTEM SHALL not allow it cross-origin. — *Test*: `tests/security/test_chat_security.py::test_only_widget_origin_is_allowed`
+- FR-059, FR-060: Moved to spec 005 (chat frontends: website + embeddable widget).
 
 **Optional: semantic cache (P3)**
 
@@ -366,8 +369,11 @@ spec (FR-016). The SQL route, its validator and both-route merging are spec 004.
   refuse to start until real ids are filled in for the intent and answer tasks.
 - The output check masks personal data even when it is the requesting user's own (simpler and
   safer for the MVP). Only the requesting user's own name is left unmasked.
-- The widget is minimal: login, ask, answer with citations, logout. No history across page
-  reloads, no streaming, English only. It is served by the `web` service in `docker compose up`.
+- The widget is minimal: a chat button and panel with login, example questions, ask, answer
+  with collapsible citations, copy, retry, new chat, logout. No history across page reloads, no
+  streaming, English only. There are two frontends: `frontend/website`, the original full-page
+  chat (the `web` service, :5173), and `frontend/widget`, whose `npm run build` makes one
+  embeddable `widget.js` (the `widget` service serves a demo host page with it, :5174).
 - Per-user rate limits and daily token budgets (product brief) are out of scope here; a later
   spec adds them.
 - The semantic cache and the reranker are off by default; their requirements apply only when
