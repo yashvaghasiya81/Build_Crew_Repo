@@ -90,6 +90,18 @@ export async function connectTelegram(token: string): Promise<TelegramLink> {
   return res.json();
 }
 
+/** Example questions for the empty chat, from this company's documents (spec 013 FR-013).
+ * They are optional: on any failure but an ended session there are simply none. */
+export async function suggestions(token: string): Promise<string[]> {
+  try {
+    const res = await request("GET", "/suggestions", undefined, token);
+    return res.ok ? await res.json() : [];
+  } catch (err) {
+    if (err instanceof Unauthorized) throw err;
+    return [];
+  }
+}
+
 export async function chat(token: string, question: string, sessionId: string): Promise<ChatResponse> {
   // save_history: this chat is kept in the user's chat history (spec 014). Telegram never sends it.
   const res = await post("/chat", { question, session_id: sessionId, save_history: true }, token);

@@ -1,5 +1,7 @@
 // Small inline icons (no icon library). Decorative: buttons carry their own aria-label.
 
+import type { CSSProperties } from "react";
+
 const base = {
   width: 18,
   height: 18,
@@ -46,9 +48,17 @@ export const EyeIcon = ({ off }: { off: boolean }) => (
 /** Cubegle Assistant mark: an open "C" around a dot (a person being answered), on a rounded square. */
 export const LogoMark = ({ size = 32 }: { size?: number }) => (
   <svg width={size} height={size} viewBox="0 0 32 32" aria-hidden="true">
-    <rect width="32" height="32" rx="9" fill="var(--c-primary)" />
+    <rect width="32" height="32" rx="8" fill="var(--c-primary)" />
     <path d="M21.5 11.2a7.5 7.5 0 1 0 0 9.6" fill="none" stroke="var(--c-on-primary)"
           strokeWidth="3.2" strokeLinecap="round" />
     <circle cx="16.4" cy="16" r="2.4" fill="var(--c-on-primary)" />
   </svg>
+);
+
+/** Three document pages taking turns at the front (folio.css); `busy` turns them faster. */
+export const FolioPages = ({ size = 44, busy = false }: { size?: number; busy?: boolean }) => (
+  <span className={busy ? "folio-pages folio-busy" : "folio-pages"} aria-hidden="true"
+        style={{ "--size": `${size}px` } as CSSProperties}>
+    <i /><i /><i />
+  </span>
 );

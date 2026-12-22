@@ -77,6 +77,13 @@ and widget footers, clearly marked as drafts to be reviewed by a lawyer.
   the database and Redis without any error detail; Uptime Kuma SHALL run on `127.0.0.1:3001`. — *Test*: smoke
   (`tests/integration/test_widget_smoke.py`)
 - **FR-009**: THE website and widget footers SHALL link the four draft legal documents. — *Test*: manual
+- **FR-010**: THE chat frame SHALL look and work like the CubexHR chat panel (spec 011): header with name, email,
+  recent chats, new chat, log out and close; greeting with example questions; sources and copy on answers. It SHALL
+  use the tenant's logo (or, without one, the first letter of its title) and the tenant's colour, shifted when needed
+  so text stays readable. Questions asked there are saved to the user's own chat history (spec 014). — *Test*: manual
+- **FR-011**: THE chat button SHALL be a round button in the tenant's colour; on screens up to 480 px wide the open
+  chat SHALL fill the screen. The frame SHALL send its page only a "close" message, never the token, the email or any
+  chat content. — *Test*: manual
 
 ### Security Invariants Touched *(mandatory for access/, retrieval/, sql/, cache/, guardrail/)*
 

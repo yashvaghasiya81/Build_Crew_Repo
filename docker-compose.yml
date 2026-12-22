@@ -171,10 +171,13 @@ services:
       KC_PROXY_HEADERS: xforwarded
       KC_HTTP_ENABLED: "true"
       KC_HEALTH_ENABLED: "true"
+      # Sign-in pages in our look for every company, existing and new (keycloak/themes/folio).
+      KC_SPI_THEME_DEFAULT: folio
       KC_BOOTSTRAP_ADMIN_USERNAME: admin
       KC_BOOTSTRAP_ADMIN_PASSWORD: ${KEYCLOAK_ADMIN_PASSWORD:-changeme}
     volumes:
       - ./keycloak/realms:/opt/keycloak/data/import:ro
+      - ./keycloak/themes/folio:/opt/keycloak/themes/folio:ro
     depends_on:
       keycloak-db-init:
         condition: service_completed_successfully
@@ -312,6 +315,8 @@ services:
       - ./frontend/sso:/usr/share/nginx/sso:ro
       - ./frontend/embed:/usr/share/nginx/embed:ro
       - ./frontend/embed-demo:/usr/share/nginx/embed-demo:ro
+      # Company logos, the same files as on the sign-in page (spec 018 FR-010).
+      - ./keycloak/themes/folio/login/resources/img/logos:/usr/share/nginx/logos:ro
       - ./docs/legal:/usr/share/nginx/legal:ro
       - gateway_logs:/var/log/gateway
       - goaccess_report:/usr/share/goaccess:ro

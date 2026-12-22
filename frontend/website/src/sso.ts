@@ -11,6 +11,7 @@ export const SSO_TEXT = {
   popupBlocked: "Your browser blocked the sign-in window. Allow pop-ups for this site and try again.",
   failed: "Sign-in didn't complete. Try again.",
   or: "or use your password",
+  usePassword: "Use your password instead",
 };
 
 export type SsoResult = { token: string; email: string };

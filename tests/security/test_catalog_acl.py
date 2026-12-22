@@ -10,9 +10,10 @@ import pytest
 from sqlalchemy import Engine
 from sqlalchemy.orm import Session
 
+from rag.assistant import ChatAssistant
 from rag.retrieval import PgChunkSearch, RetrievalConfig, Retriever
 from rag.shared import user_session
-from tests.chat_fakes import BagOfWordsEmbedder, make_user
+from tests.chat_fakes import BagOfWordsEmbedder, fake_steps, make_user
 from tests.conftest import ChatCorpus
 
 AsRole = Callable[[str, uuid.UUID | None], AbstractContextManager[Session]]
@@ -94,3 +95,26 @@ def test_document_chunks_ignore_ids_the_user_may_not_see(
         )
     for rows in (app_only, rls_only, forged):
         assert {c.document_id for c in rows} == {corpus.sales_playbook, corpus.private[u.bob]}
+
+
+@pytest.mark.spec("013", "FR-013")
+def test_suggestions_never_name_a_forbidden_document(
+    as_role: AsRole, chat_corpus: ChatCorpus
+) -> None:
+    """The example questions come from the production Retriever as rag_app: each user gets
+    questions about documents they may see, and none about anyone else's."""
+    u = chat_corpus.users
+
+    @contextmanager
+    def sessions(user_id: uuid.UUID) -> Iterator[Session]:
+        with as_role("rag_app", user_id) as session:
+            yield session
+
+    retriever = Retriever(sessions, PgChunkSearch(CONFIG), BagOfWordsEmbedder(), CONFIG)
+    assistant = ChatAssistant(**fake_steps(retriever=retriever))
+    bob = assistant.suggestions(make_user(u.bob, [u.sales]))
+    alice = assistant.suggestions(make_user(u.alice, [u.hr]))
+    assert "What does our sales playbook document say?" in bob
+    assert "What is our leave policy?" in alice
+    assert not any("leave policy" in q or "alice" in q for q in bob)
+    assert not any("sales playbook" in q or "bob" in q for q in alice)

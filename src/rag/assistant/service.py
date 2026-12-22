@@ -50,6 +50,7 @@ from rag.shared import (
     Turn,
     VisibleDocument,
     get_logger,
+    is_private_note,
     readable_title,
     write_audit,
 )
@@ -126,6 +127,22 @@ class ChatAssistant:
         finally:
             latency_ms = int((time.perf_counter() - started) * 1000)
             self._finish(request_id, user, trace, latency_ms)
+
+    def suggestions(self, user: User) -> list[str]:
+        """Example questions for the empty chat screen, from the documents `user` may see (spec
+        013 FR-013). Raises `ChatFailed` (no detail) on any failure."""
+        try:
+            questions = suggested_questions(self._retriever.list_documents(user))
+            if not questions:
+                return []
+            texts = {str(i): q for i, q in enumerate(questions)}
+            verdict = self._output_guard.check_output(texts, user)
+            if verdict.withheld or verdict.texts is None:
+                return []
+            # A masked question makes no sense to ask, so it is dropped.
+            return [q for i, q in texts.items() if verdict.texts.get(i) == q]
+        except Exception as exc:
+            raise ChatFailed("suggestions failed") from exc
 
     # --- the pipeline -------------------------------------------------------------------
 
@@ -552,6 +569,37 @@ def catalog_text(documents: Sequence[VisibleDocument]) -> str:
         lines.append(f"{area}:")
         lines.extend(f"\u2022 {title}" for title in sorted(areas[area], key=str.lower))
     return "\n".join(lines)
+
+
+# --- spec 013 FR-013: example questions ---------------------------------------------------
+
+MAX_SUGGESTIONS = 3
+_SUGGESTION_NAME_CHARS = 60
+
+
+def _question_about(name: str) -> str:
+    text = " ".join(w if w.isupper() else w.lower() for w in name.split())
+    if text.endswith(" policy"):
+        return f"What is our {text}?"
+    return f"What does our {text} document say?"
+
+
+def suggested_questions(documents: Sequence[VisibleDocument]) -> list[str]:
+    """Up to three questions, taking one document from each area in turn so they are varied.
+    Private notes are left out."""
+    areas: dict[str, list[str]] = {}
+    for doc in documents:
+        name = display_name(doc)
+        if is_private_note(doc.source, doc.source_id) or len(name) > _SUGGESTION_NAME_CHARS:
+            continue
+        areas.setdefault(_area(doc), []).append(_question_about(name))
+    queues = [sorted(set(areas[area])) for area in sorted(areas, key=str.lower)]
+    chosen: list[str] = []
+    for turn in range(max(map(len, queues), default=0)):
+        for queue in queues:
+            if turn < len(queue) and queue[turn] not in chosen:
+                chosen.append(queue[turn])
+    return chosen[:MAX_SUGGESTIONS]
 
 
 # --- spec 013: questions about a whole area ---------------------------------------------

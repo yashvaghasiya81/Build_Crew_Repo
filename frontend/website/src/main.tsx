@@ -1,4 +1,4 @@
-import "@fontsource-variable/inter";
+import "@fontsource-variable/schibsted-grotesk";
 import { Component, ReactNode, StrictMode } from "react";
 import { createRoot } from "react-dom/client";
 import App from "./App";
@@ -6,6 +6,7 @@ import { PRODUCT_NAME } from "./brand";
 import "./tokens.css";
 import "./styles.css";
 import "./history.css";
+import "./folio.css";
 
 // Shows a message instead of a blank page if rendering ever fails.
 class ErrorBoundary extends Component<{ children: ReactNode }, { failed: boolean }> {

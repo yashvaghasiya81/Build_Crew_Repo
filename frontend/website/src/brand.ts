@@ -3,13 +3,6 @@
 
 export const PRODUCT_NAME = "Cubegle Assistant";
 
-/** Example questions on the empty chat screen; a click asks them. */
-export const EXAMPLE_QUESTIONS = [
-  "What is our leave policy?",
-  "How many leave days do I have left?",
-  "What does the travel policy cover?",
-];
-
 export const TEXT = {
   welcome: "Welcome back",
   signInHint: "Sign in with your work email to ask the assistant.",
@@ -28,7 +21,8 @@ export const TEXT = {
   tryAgain: "Try again",
   copy: "Copy",
   copied: "Copied",
-  typing: "Cubegle Assistant is writing an answer",
+  typing: "Writing an answer",
+  finding: "Finding your answer…",
   sources: (n: number) => `Sources (${n})`,
   hideSources: "Hide sources",
   emptyIntro: "Ask about company policies or your own records. Answers show where they come from.",

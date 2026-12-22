@@ -1,22 +1,25 @@
-/* Cubegle Assistant design tokens (spec 011). This file is IDENTICAL in frontend/website/src and
+/* Cubegle Assistant design tokens (spec 011, "Folio" look). This file is IDENTICAL in frontend/website/src and
    frontend/widget/src: edit both together. Declared on :root (website page) and :host (widget
    Shadow DOM) so one file serves both. */
 
 :root, :host {
   /* Color */
-  --c-primary: #3b3be6;
+  --c-primary: #1f55c4;
   --c-on-primary: #ffffff;
-  --c-ink: #16171d;
+  --c-ink: #10264a;
   --c-surface: #ffffff;
-  --c-page: #f1f2f6;
-  --c-line: #d9dbe3;
-  --c-field: #8a8fa0;
-  --c-muted: #5f6370;
-  --c-tint: #ececfd;
-  --c-good: #1e7a4c;
-  --c-good-tint: #e6f3ec;
+  --c-page: #f5f8fd;
+  --c-line: #d3deec;
+  --c-field: #7387a5;
+  --c-muted: #4d607e;
+  --c-tint: #dbe7fb;
+  --c-good: #126b50;
+  --c-good-tint: #e2f3ec;
   --c-bad: #b42318;
   --c-bad-tint: #fdeceb;
+  --c-mark: #ffdf70;       /* highlighter on the line that answers */
+  --c-source: #fff7dc;     /* a quoted source */
+  --c-stage: #e6eefa;      /* sign-in showcase */
 
   /* Type (sizes in px so the widget is not affected by the host page's root font size) */
   --t-xs: 13px;
@@ -29,12 +32,12 @@
   --lh-tight: 1.2;
   --w-regular: 400;
   --w-medium: 500;
-  --w-bold: 650;
+  --w-bold: 600;
 
   /* Shape and space (4 px scale) */
   --r-sm: 8px;
-  --r-md: 12px;
-  --r-lg: 20px;
+  --r-md: 10px;
+  --r-lg: 16px;
   --r-pill: 999px;
   --s-1: 4px;
   --s-2: 8px;
@@ -43,8 +46,8 @@
   --s-5: 24px;
   --s-6: 32px;
   --s-7: 48px;
-  --shadow-card: 0 1px 2px rgb(22 23 29 / 6%), 0 8px 24px rgb(22 23 29 / 6%);
-  --shadow-float: 0 12px 40px rgb(22 23 29 / 18%), 0 2px 8px rgb(22 23 29 / 8%);
+  --shadow-card: 0 1px 2px rgb(16 38 74 / 6%), 0 8px 24px rgb(16 38 74 / 7%);
+  --shadow-float: 0 12px 40px rgb(16 38 74 / 20%), 0 2px 8px rgb(16 38 74 / 8%);
   --target: 44px; /* minimum control size on touch screens */
   --focus: 0 0 0 3px var(--c-surface), 0 0 0 5px var(--c-primary);
   --ease-out: cubic-bezier(0.2, 0.8, 0.2, 1);
@@ -52,19 +55,22 @@
 
 @media (prefers-color-scheme: dark) {
   :root, :host {
-    --c-primary: #9ea0ff;
-    --c-on-primary: #111218;
-    --c-ink: #ecedf3;
-    --c-surface: #1b1c24;
-    --c-page: #111218;
-    --c-line: #2e303b;
-    --c-field: #6f7384;
-    --c-muted: #a4a8b6;
-    --c-tint: #262849;
+    --c-primary: #8fb4ff;
+    --c-on-primary: #0d1a30;
+    --c-ink: #e9effa;
+    --c-surface: #13213a;
+    --c-page: #0d1a30;
+    --c-line: #27395a;
+    --c-field: #6b82a9;
+    --c-muted: #a6b6d1;
+    --c-tint: #203661;
     --c-good: #6fd3a0;
     --c-good-tint: #16301f;
     --c-bad: #ff9b92;
     --c-bad-tint: #3a1b19;
+    --c-mark: #6a5413;
+    --c-source: #2c2a1c;
+    --c-stage: #0d1a30;
     --shadow-card: 0 1px 2px rgb(0 0 0 / 40%);
     --shadow-float: 0 12px 40px rgb(0 0 0 / 55%);
   }

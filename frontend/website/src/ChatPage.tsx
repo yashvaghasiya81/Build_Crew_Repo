@@ -2,11 +2,11 @@
 // (spec 014). All text is rendered as React text nodes (spec 010 FR-016).
 
 import { FormEvent, KeyboardEvent, useEffect, useRef, useState } from "react";
-import { ChatResponse, Citation, TelegramLink, Unauthorized, chat, connectTelegram } from "./api";
-import { EXAMPLE_QUESTIONS, PRODUCT_NAME, TEXT, greeting, sourceLabel } from "./brand";
+import { ChatResponse, Citation, TelegramLink, Unauthorized, chat, connectTelegram, suggestions } from "./api";
+import { PRODUCT_NAME, TEXT, greeting, sourceLabel } from "./brand";
 import { ChatHistory, HistoryIcon } from "./ChatHistory";
 import { SavedTurn, getConversation, newChatId, turnResponse } from "./history";
-import { CopyIcon, LogoMark, LogoutIcon, PlusIcon, SendIcon, TelegramIcon } from "./icons";
+import { FolioPages, UsersIcon, CopyIcon, LogoMark, LogoutIcon, PlusIcon, SendIcon, TelegramIcon } from "./icons";
 
 type Message =
   | { id: number; role: "user"; text: string }
@@ -105,19 +105,54 @@ export function ChatPage(props: {
     }
   };
 
+  // The name and the account sit in the sidebar when it is beside the chat, else in the top bar.
+  const docked = sidebar && wide;
+  const brand = (
+    <div className="brand">
+      <LogoMark size={30} />
+      <span className="brand-name">{PRODUCT_NAME}</span>
+    </div>
+  );
+  const account = (
+    <>
+      <span className="account" title={props.email}>
+        <span className="avatar" aria-hidden="true">{initial}</span>
+        <span className="account-email">{props.email}</span>
+      </span>
+      <button type="button" className="ghost-button" aria-label={TEXT.logOut} onClick={props.onLogout}>
+        <LogoutIcon /> <span>{TEXT.logOut}</span>
+      </button>
+    </>
+  );
+
   return (
     <div className="chat-page">
+      {sidebar && (
+        <>
+          <aside id="chat-sidebar" className="sidebar"
+                 onKeyDown={(e) => { if (e.key === "Escape" && !wide) setSidebar(false); }}>
+            {brand}
+            <ChatHistory token={props.token} activeId={current.id} refreshKey={refreshKey}
+                         onOpen={(id) => void openChat(id)} onNew={startNew}
+                         onDeleted={(id) => { if (id === current.id) startNew(); }}
+                         onUnauthorized={props.onUnauthorized}
+                         onClose={() => setSidebar(false)} closeLabel="Hide chats" />
+            {docked && <div className="sidebar-foot">{account}</div>}
+          </aside>
+          {!wide && <div className="sidebar-scrim" aria-hidden="true" onClick={() => setSidebar(false)} />}
+        </>
+      )}
+      <div className="chat-main">
       <header className="topbar">
-        <div className="brand">
-          <LogoMark size={30} />
-          <span className="brand-name">{PRODUCT_NAME}</span>
-        </div>
+        {!docked && brand}
         <div className="topbar-actions">
-          <button type="button" className="ghost-button" aria-label="Recent chats"
-                  aria-expanded={sidebar} aria-controls="chat-sidebar"
-                  onClick={() => setSidebar((o) => !o)}>
-            <HistoryIcon /> <span>Chats</span>
-          </button>
+          {!docked && (
+            <button type="button" className="ghost-button" aria-label="Recent chats"
+                    aria-expanded={sidebar} aria-controls="chat-sidebar"
+                    onClick={() => setSidebar((o) => !o)}>
+              <HistoryIcon /> <span>Chats</span>
+            </button>
+          )}
           {!sidebar && (
             <button type="button" className="ghost-button" aria-label={TEXT.newChat} onClick={startNew}>
               <PlusIcon /> <span>{TEXT.newChat}</span>
@@ -127,17 +162,11 @@ export function ChatPage(props: {
             <TelegramIcon /> <span>Connect Telegram</span>
           </button>
           {props.onAdmin && (
-            <button type="button" className="ghost-button" onClick={props.onAdmin}>
-              <span>Admin</span>
+            <button type="button" className="ghost-button" aria-label="Admin" onClick={props.onAdmin}>
+              <UsersIcon /> <span>Admin</span>
             </button>
           )}
-          <span className="account" title={props.email}>
-            <span className="avatar" aria-hidden="true">{initial}</span>
-            <span className="account-email">{props.email}</span>
-          </span>
-          <button type="button" className="ghost-button" aria-label={TEXT.logOut} onClick={props.onLogout}>
-            <LogoutIcon /> <span>{TEXT.logOut}</span>
-          </button>
+          {!docked && account}
         </div>
       </header>
       {telegram && (
@@ -153,20 +182,6 @@ export function ChatPage(props: {
         </p>
       )}
       {openError && <p className="telegram-note open-error" role="alert">{openError}</p>}
-      <div className="chat-body">
-        {sidebar && (
-          <>
-            <aside id="chat-sidebar" className="sidebar"
-                   onKeyDown={(e) => { if (e.key === "Escape" && !wide) setSidebar(false); }}>
-              <ChatHistory token={props.token} activeId={current.id} refreshKey={refreshKey}
-                           onOpen={(id) => void openChat(id)} onNew={startNew}
-                           onDeleted={(id) => { if (id === current.id) startNew(); }}
-                           onUnauthorized={props.onUnauthorized}
-                           onClose={() => setSidebar(false)} closeLabel="Hide chats" />
-            </aside>
-            {!wide && <div className="sidebar-scrim" aria-hidden="true" onClick={() => setSidebar(false)} />}
-          </>
-        )}
         <Conversation key={current.id} sessionId={current.id} initial={current.messages}
                       token={props.token} email={props.email} onUnauthorized={props.onUnauthorized}
                       onSaved={() => setRefreshKey((n) => n + 1)} />
@@ -187,6 +202,7 @@ function Conversation(props: {
   const [messages, setMessages] = useState<Message[]>(props.initial);
   const [question, setQuestion] = useState("");
   const [busy, setBusy] = useState(false);
+  const [examples, setExamples] = useState<string[]>([]);
   const nextId = useRef(props.initial.length + 1);
   const bottom = useRef<HTMLDivElement>(null);
   const input = useRef<HTMLTextAreaElement>(null);
@@ -194,6 +210,18 @@ function Conversation(props: {
   useEffect(() => {
     input.current?.focus();
   }, []);
+
+  // Example questions for a new, empty chat; a click asks them.
+  useEffect(() => {
+    if (props.initial.length > 0) return;
+    let live = true;
+    suggestions(props.token).then(
+      (list) => { if (live) setExamples(list); },
+      () => { if (live) props.onUnauthorized(); },
+    );
+    return () => { live = false; };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [props.token]);
 
   // Braces matter: newer browsers return a Promise from scrollIntoView, and React would
   // call a returned value as the effect's cleanup ("destroy is not a function").
@@ -267,10 +295,11 @@ function Conversation(props: {
         <div className="column">
           {messages.length === 0 && (
             <section className="welcome">
+              <FolioPages size={110} />
               <h1>{greeting(props.email)}</h1>
               <p>{TEXT.emptyIntro}</p>
               <ul className="examples">
-                {EXAMPLE_QUESTIONS.map((q) => (
+                {examples.map((q) => (
                   <li key={q}>
                     <button type="button" className="example" onClick={() => void ask(q)}>{q}</button>
                   </li>
@@ -282,8 +311,8 @@ function Conversation(props: {
             <MessageView key={m.id} message={m} onRetry={busy ? undefined : retry} />
           ))}
           {busy && (
-            <div className="answer-card typing" role="status" aria-label={TEXT.typing}>
-              <span /><span /><span />
+            <div className="folio-finding" role="status" aria-label={TEXT.typing}>
+              <FolioPages size={44} busy /> <span aria-hidden="true">{TEXT.finding}</span>
             </div>
           )}
           <div ref={bottom} />
@@ -344,6 +373,8 @@ function AnswerView({ response: r }: { response: ChatResponse }) {
 
   return (
     <article className={`answer-card kind-${r.kind}`}>
+      <LogoMark size={28} />
+      <div className="answer-main">
       <p className="answer-text">{r.answer}</p>
       {r.note && <p className="note">{r.note}</p>}
       {(r.citations.length > 0 || (canCopy && r.kind === "answer")) && (
@@ -356,6 +387,7 @@ function AnswerView({ response: r }: { response: ChatResponse }) {
           )}
         </div>
       )}
+      </div>
     </article>
   );
 }

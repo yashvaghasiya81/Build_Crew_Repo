@@ -44,6 +44,10 @@ Re-check after design: passes; no violations, Complexity Tracking empty.
 
 ## Decisions
 
+**2026-12-22**: the rows on visual direction, font and website layout, and the token values below, are replaced by the
+"Folio" look (spec.md, Design Direction): blue `#1F55C4`, `@fontsource-variable/schibsted-grotesk` instead of Inter,
+chat with a sidebar. New files: `Showcase.tsx` (website) and `folio.css` (identical in both projects).
+
 | Decision | Chosen | Why | Rejected alternatives |
 |---|---|---|---|
 | Visual direction | Follow the owner's reference image (`frontend/isp/`): indigo `#3B3BE6` primary, white cards on `#F1F2F6`, split login with rounded indigo panel; drop its brand, dashboard mock, SSO, "Remember me", "Forgot password", "Register" | Owner's brief wins (frontend-design skill); dropped parts have no backend flow or break spec 010 FR-017 | Plum palette first proposed (owner chose the reference instead) |
