@@ -9,3 +9,12 @@ output:
     - SECRETS
   block:
     - SECRETS
+  # Companies (tenants) whose names look like a person's name to the detector: not masked.
+  # Add a new company here if its name shows up as <PERSON> in answers.
+  company_names:
+    - Sunny Bakery
+    - Blue Sky Travel
+    - Byte Notes
+    - Acme Corp
+    - Acme
+    - Cubegle

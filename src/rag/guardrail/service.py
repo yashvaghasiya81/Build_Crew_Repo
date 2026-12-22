@@ -21,6 +21,30 @@ from rag.shared import InputVerdict, OutputVerdict
 
 _NAME_SPLIT = re.compile(r"[^a-z]+")
 
+# Spec 004 FR-037: "has Alice taken", "Alice's leave", "my manager's leave", "everyone".
+_OTHER_PEOPLE = re.compile(
+    r"\b(every(one|body)|(all|other|another|which|any) (employees?|users?|people|persons?|staff"
+    r"|colleagues?|members?)|my (manager|boss|team|colleagues?|co-?workers?|teammates?))\b",
+    re.IGNORECASE,
+)
+_ASKED_SUBJECT = re.compile(
+    r"\b(?:has|have|had|did|does|do|can|is|was|will)\s+(?P<who>[a-z]+)\s+"
+    r"(?:taken?|took|used?|have|had|got|left|exceed(?:ed)?|on leave|sick|still)\b",
+    re.IGNORECASE,
+)
+_POSSESSIVE = re.compile(r"\b(?P<who>[a-z]+)['\u2019]s\b", re.IGNORECASE)
+_NOT_A_PERSON = frozenset(
+    {
+        "i", "we", "you", "it", "that", "this", "there",
+        "what", "who", "how", "when", "where", "been", "days",
+        "day", "leave", "leaves", "the", "my", "our", "year",
+        "month", "week", "today", "yesterday", "tomorrow", "company", "employee",
+        "policy", "ever", "already", "not", "january", "february", "march",
+        "april", "may", "june", "july", "august", "september", "october",
+        "november", "december",
+    }
+)
+
 
 class Guardrail:
     def __init__(
@@ -32,6 +56,12 @@ class Guardrail:
         self._detectors = list(detectors)
         self._scanner = scanner
         self._config = config
+
+    def warm(self) -> None:
+        """Load the classifier now, so the first questions don't each load it (spec 021 FR-010)."""
+        for detector in self._detectors:
+            if isinstance(detector, ClassifierDetector):
+                detector.warm()
 
     # --- input -------------------------------------------------------------------------
 
@@ -50,6 +80,24 @@ class Guardrail:
             flagged = any(d.is_injection(neutral) for d in classifiers)
         return InputVerdict(allowed=not flagged, actions={"injection": flagged})
 
+    def names_other_person(self, question: str, requester: User) -> bool:
+        """True if the question asks about someone else's records (spec 004 FR-037). The data
+        route only ever returns the asking user's own rows, and an answer model would present
+        them as that person's. Same result whether or not such a colleague exists."""
+        if _OTHER_PEOPLE.search(question):
+            return True
+        own = _name_tokens(requester.email)
+        for pattern in (_ASKED_SUBJECT, _POSSESSIVE):
+            for m in pattern.finditer(question):
+                word = m.group("who").lower()
+                if word not in _NOT_A_PERSON and word not in own:
+                    return True
+        return any(
+            not _is_own_name(question[f.start : f.end], own)
+            and not _in_company_name(question, f, self._config.company_names)
+            for f in self._scanner.scan(question, frozenset({"PERSON"}))
+        )
+
     # --- output ------------------------------------------------------------------------
 
     def check_output(self, texts: Mapping[str, str], requester: User) -> OutputVerdict:
@@ -61,7 +109,13 @@ class Guardrail:
             findings = [
                 f
                 for f in self._scanner.scan(text, self._config.scanned_entities)
-                if not (f.entity_type == "PERSON" and _is_own_name(text[f.start : f.end], own_name))
+                if not (
+                    f.entity_type == "PERSON"
+                    and (
+                        _is_own_name(text[f.start : f.end], own_name)
+                        or _in_company_name(text, f, self._config.company_names)
+                    )
+                )
             ]
             for f in findings:
                 counts[f.entity_type] = counts.get(f.entity_type, 0) + 1
@@ -92,6 +146,16 @@ def _name_tokens(email: str) -> frozenset[str]:
 def _is_own_name(span: str, own: frozenset[str]) -> bool:
     words = [w for w in _NAME_SPLIT.split(span.lower()) if w]
     return bool(words) and all(w in own for w in words)
+
+
+def _in_company_name(text: str, finding: Finding, names: Sequence[str]) -> bool:
+    """True if the finding lies wholly inside a full company name as written in the text, so
+    "Sunny Bakery" stays while a person called "Sunny" is still masked."""
+    return any(
+        m.start() <= finding.start and finding.end <= m.end()
+        for name in names
+        for m in re.finditer(rf"\b{re.escape(name)}\b", text)
+    )
 
 
 def _mask(text: str, findings: Sequence[Finding]) -> str:

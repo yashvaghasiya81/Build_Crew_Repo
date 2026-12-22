@@ -13,6 +13,7 @@ WITHHELD = "I can't share that answer because it contains sensitive information.
 DEFAULT_FOLLOW_UP = "Could you say a bit more about what you are looking for?"
 GENERIC_ERROR = "Something went wrong. Please try again later."
 INVALID_QUESTION = "Invalid question"
+MODELS_BUSY = "Many people are asking right now. Please try again in a minute."
 RATE_LIMITED = "Too many questions. Please wait a minute and try again."
 
 # Spec 013: the answer to "which documents can I access?".

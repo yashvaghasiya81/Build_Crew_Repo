@@ -1,0 +1,13 @@
+/* Model gateway status page (spec 021). Folio colours, light and dark. */
+:root { color-scheme: light dark; --ink: #10264a; --page: #f5f8fd; --card: #fff; --line: #d3deec; --muted: #4d607e; --blue: #1f55c4; --good: #126b50; --bad: #b42318; }
+@media (prefers-color-scheme: dark) { :root { --ink: #e9effa; --page: #0d1a30; --card: #13213a; --line: #27395a; --muted: #a6b6d1; --blue: #8fb4ff; --good: #6fd3a0; --bad: #ff9b92; } }
+body { margin: 0; background: var(--page); color: var(--ink); font: 15px/1.5 system-ui, "Segoe UI", sans-serif; }
+main { max-width: 960px; margin: 0 auto; padding: 32px 20px; }
+h1 { margin: 0 0 4px; font-size: 26px; } h2 { margin: 32px 0 8px; font-size: 18px; }
+table { width: 100%; margin-top: 16px; border-collapse: collapse; background: var(--card); border: 1px solid var(--line); }
+th, td { padding: 10px 12px; text-align: left; border-bottom: 1px solid var(--line); overflow-wrap: anywhere; }
+th { color: var(--muted); font-size: 13px; font-weight: 500; }
+meter { display: block; width: 100%; min-width: 80px; height: 10px; }
+.good { color: var(--good); } .bad { color: var(--bad); } .muted, .off { color: var(--muted); }
+.off { text-decoration: line-through; }
+@media (max-width: 640px) { main { padding: 20px 10px; } table { display: block; overflow-x: auto; } }

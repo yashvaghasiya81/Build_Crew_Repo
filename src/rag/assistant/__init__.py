@@ -9,6 +9,7 @@ from rag.assistant import responses
 from rag.assistant.base import (
     AnswerStep,
     AuditWriter,
+    ChatBusy,
     ChatFailed,
     ChatResult,
     ConversationStore,
@@ -36,6 +37,7 @@ __all__ = [
     "AnswerStep",
     "AuditWriter",
     "ChatAssistant",
+    "ChatBusy",
     "ChatFailed",
     "ChatHistory",
     "ChatResult",

@@ -5,6 +5,7 @@ local classifier for paraphrases. Either one flagging a question refuses it.
 """
 
 import re
+import threading
 from collections.abc import Sequence
 from typing import Any
 
@@ -19,7 +20,9 @@ class RuleDetector:
 
 class ClassifierDetector:
     """A local Hugging Face text classifier (e.g. deberta prompt-injection), loaded once
-    on first use. A load or inference error propagates, so the request fails closed."""
+    (at startup through `warm`). One question at a time: the tokenizer is not safe to share
+    between threads, and a check takes a fraction of a second. A load or inference error
+    propagates, so the request fails closed."""
 
     INJECTION_LABELS = frozenset({"INJECTION", "LABEL_1", "JAILBREAK"})
 
@@ -27,6 +30,10 @@ class ClassifierDetector:
         self._model = model
         self._threshold = threshold
         self._pipeline: Any = None
+        self._lock = threading.Lock()
+
+    def warm(self) -> None:
+        self.is_injection("warm up")
 
     def _classifier(self) -> Any:
         if self._pipeline is None:
@@ -38,6 +45,7 @@ class ClassifierDetector:
         return self._pipeline
 
     def is_injection(self, text: str) -> bool:
-        result = self._classifier()(text)[0]
+        with self._lock:
+            result = self._classifier()(text)[0]
         label = str(result.get("label", "")).upper()
         return label in self.INJECTION_LABELS and float(result.get("score", 0.0)) >= self._threshold

@@ -8,7 +8,7 @@
 # data_class stays synthetic_only, so the startup check still refuses DATA_MODE=real.
 
 intent:
-  primary: { provider: ollama_chat, model: "qwen2.5:3b", data_class: synthetic_only }
+  primary: { provider: ollama_chat, model: "qwen2.5:3b", data_class: synthetic_only, timeout: 40 }
   fallback: { provider: gemini, model: gemini-2.5-flash, data_class: synthetic_only }
 
 # SQL stays on the hosted models: qwen2.5:3b and 7b both wrote wrong queries for the leave table
@@ -18,7 +18,7 @@ sql:
   fallback: { provider: groq, model: openai/gpt-oss-120b, data_class: synthetic_only }
 
 answer:
-  primary: { provider: ollama_chat, model: "qwen2.5:3b", data_class: synthetic_only }
+  primary: { provider: ollama_chat, model: "qwen2.5:3b", data_class: synthetic_only, timeout: 40 }
   fallback: { provider: gemini, model: gemini-2.5-flash, data_class: synthetic_only }
 
 # Evals only (spec 005), copied from configs/models.yaml so `evals.run --judge` keeps working.

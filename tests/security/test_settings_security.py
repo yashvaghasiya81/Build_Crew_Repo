@@ -49,6 +49,13 @@ def test_real_data_with_synthetic_only_model_refuses_to_start(tmp_path: Path) ->
         enforce_data_policy("real", _write(tmp_path, MIXED_MODELS))
 
 
+@pytest.mark.spec("021", "FR-009")
+def test_real_data_is_refused_when_only_an_extra_model_is_synthetic(tmp_path: Path) -> None:
+    extra = INTERNAL_ONLY_MODELS + "  third: { provider: mistral, model: m5, data_class: synthetic_only }\n"
+    with pytest.raises(DataPolicyError, match=r"answer\.third"):
+        enforce_data_policy("real", _write(tmp_path, extra))
+
+
 @pytest.mark.spec("001", "FR-002")
 def test_real_data_with_internal_models_only_is_allowed(tmp_path: Path) -> None:
     enforce_data_policy("real", _write(tmp_path, INTERNAL_ONLY_MODELS))

@@ -22,6 +22,7 @@ class Settings(BaseSettings):
     jwt_ttl_minutes: int = Field(default=15, gt=0, le=60)
     data_mode: DataMode = "synthetic"
     models_config: Path = REPO_ROOT / "configs" / "models.yaml"
+    model_gateway_config: Path = REPO_ROOT / "configs" / "model_gateway.yaml"
     rag_config: Path = REPO_ROOT / "configs" / "rag_config.yaml"
     guardrail_config: Path = REPO_ROOT / "configs" / "guardrail.yaml"
     # Browser origins allowed to call the API cross-origin, comma-separated (spec 003 FR-050):
@@ -32,6 +33,8 @@ class Settings(BaseSettings):
     # Never logged.
     gemini_api_key: SecretStr | None = None
     groq_api_key: SecretStr | None = None
+    mistral_api_key: SecretStr | None = None
+    nvidia_nim_api_key: SecretStr | None = None
     anthropic_api_key: SecretStr | None = None
     # Telegram channel (spec 006). Secrets are never logged.
     telegram_bot_token: SecretStr | None = None

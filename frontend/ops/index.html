@@ -1,0 +1,23 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Model gateway</title>
+<link rel="stylesheet" href="models.css">
+</head>
+<body>
+<main>
+  <h1>Model gateway</h1>
+  <p id="summary" role="status">Loading…</p>
+  <table>
+    <thead><tr><th>Model or provider</th><th>This minute</th><th>Today</th><th>Answered</th><th>Failed</th><th>State</th></tr></thead>
+    <tbody id="limits"></tbody>
+  </table>
+  <h2>Order for each kind of work</h2>
+  <div id="tasks"></div>
+  <p class="muted">Counts only, never questions or answers. "Answered" and "Failed" count since the last restart; "Today" restarts at midnight US Pacific time.</p>
+</main>
+<script src="models.js"></script>
+</body>
+</html>
