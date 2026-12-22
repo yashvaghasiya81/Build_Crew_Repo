@@ -59,6 +59,10 @@ class RetrieveStep(Protocol):
         """Every document `user` may see, metadata only (spec 013 FR-002)."""
         ...
 
+    def profile(self, user: User) -> tuple[str | None, list[str]]:
+        """The user's company name and group names (spec 013 FR-012)."""
+        ...
+
     def document_chunks(
         self, user: User, document_ids: Sequence[uuid.UUID], per_document: int = 2
     ) -> list[RetrievedChunk]:

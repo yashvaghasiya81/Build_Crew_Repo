@@ -4,7 +4,8 @@ import time
 import uuid
 from collections.abc import Callable
 
-from rag.access.base import UserRecord
+from rag.access.base import TenantInfo, UserRecord
+from rag.shared import CUBEGLE_SLUG, CUBEGLE_TENANT_ID
 
 
 def normalize_email(email: str) -> str:
@@ -15,12 +16,59 @@ class InMemoryUserGroupStore:
     def __init__(self) -> None:
         self._users: dict[uuid.UUID, UserRecord] = {}
         self._groups: dict[uuid.UUID, set[uuid.UUID]] = {}
+        self._tenants: dict[str, uuid.UUID] = {CUBEGLE_SLUG: CUBEGLE_TENANT_ID}
+        self._suspended: set[uuid.UUID] = set()
+        self._issuers: dict[uuid.UUID, str | None] = {}
+        self._subjects: dict[uuid.UUID, str] = {}
+
+    def add_tenant(self, slug: str, tenant_id: uuid.UUID, oidc_issuer: str | None = None) -> None:
+        self._tenants[slug] = tenant_id
+        self._issuers[tenant_id] = oidc_issuer
+
+    def get_tenant_by_widget_key(self, key: str) -> TenantInfo | None:
+        return None
+
+    def get_tenant(self, slug: str) -> TenantInfo | None:
+        tid = self._tenants.get(slug)
+        if tid is None:
+            return None
+        status = "suspended" if tid in self._suspended else "active"
+        return TenantInfo(tid, slug, slug.title(), status, self._issuers.get(tid))
+
+    def get_user_by_subject(self, tenant_id: uuid.UUID, subject: str) -> UserRecord | None:
+        for user_id, sub in self._subjects.items():
+            record = self._users.get(user_id)
+            if sub == subject and record is not None and record.tenant_id == tenant_id:
+                return self._with_status(record)
+        return None
+
+    def link_subject(self, user_id: uuid.UUID, subject: str) -> bool:
+        if user_id not in self._users or user_id in self._subjects:
+            return False
+        self._subjects[user_id] = subject
+        return True
+
+    def suspend_tenant(self, tenant_id: uuid.UUID) -> None:
+        self._suspended.add(tenant_id)
 
     def add_user(
-        self, user_id: uuid.UUID, email: str, password_hash: str, acl_version: int = 0
+        self,
+        user_id: uuid.UUID,
+        email: str,
+        password_hash: str | None,
+        acl_version: int = 0,
+        tenant_id: uuid.UUID = CUBEGLE_TENANT_ID,
+        role: str = "member",
+        disabled: bool = False,
     ) -> None:
         self._users[user_id] = UserRecord(
-            user_id, normalize_email(email), password_hash, acl_version
+            user_id,
+            normalize_email(email),
+            password_hash,
+            acl_version,
+            tenant_id,
+            role=role,
+            disabled=disabled,
         )
         self._groups.setdefault(user_id, set())
 
@@ -34,12 +82,39 @@ class InMemoryUserGroupStore:
     def remove_from_group(self, user_id: uuid.UUID, group_id: uuid.UUID) -> None:
         self._groups.get(user_id, set()).discard(group_id)
 
-    def get_user(self, user_id: uuid.UUID) -> UserRecord | None:
-        return self._users.get(user_id)
+    def _with_status(self, record: UserRecord | None) -> UserRecord | None:
+        if record is None:
+            return None
+        active = record.tenant_id not in self._suspended
+        return UserRecord(
+            record.id,
+            record.email,
+            record.password_hash,
+            record.acl_version,
+            record.tenant_id,
+            active,
+            record.role,
+            record.disabled,
+        )
 
-    def get_user_by_email(self, email: str) -> UserRecord | None:
+    def get_user(self, user_id: uuid.UUID) -> UserRecord | None:
+        return self._with_status(self._users.get(user_id))
+
+    def get_user_by_email(
+        self, email: str, tenant_id: uuid.UUID = CUBEGLE_TENANT_ID
+    ) -> UserRecord | None:
         wanted = normalize_email(email)
-        return next((u for u in self._users.values() if u.email == wanted), None)
+        found = next(
+            (u for u in self._users.values() if u.email == wanted and u.tenant_id == tenant_id),
+            None,
+        )
+        return self._with_status(found)
+
+    def tenant_id_for_slug(self, slug: str) -> uuid.UUID | None:
+        return self._tenants.get(slug)
+
+    def allowed_origins(self) -> frozenset[str]:
+        return frozenset()
 
     def get_groups(self, user_id: uuid.UUID) -> frozenset[uuid.UUID]:
         return frozenset(self._groups.get(user_id, set()))

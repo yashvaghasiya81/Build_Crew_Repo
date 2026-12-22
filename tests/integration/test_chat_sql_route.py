@@ -40,7 +40,7 @@ def leave_data(owner_engine: Engine, seed: Seed) -> Iterator[dict[uuid.UUID, str
             text(
                 "INSERT INTO table_catalog (table_name, description, columns, owner_column) "
                 "VALUES ('leave_records', :d, CAST(:c AS jsonb), 'user_id') "
-                "ON CONFLICT (table_name) DO NOTHING RETURNING table_name"
+                "ON CONFLICT (tenant_id, table_name) DO NOTHING RETURNING table_name"
             ),
             {"d": DESCRIPTION, "c": '[{"name": "days", "type": "numeric"}]'},
         ).first()

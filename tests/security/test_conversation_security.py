@@ -83,3 +83,32 @@ def test_previous_turns_never_in_system_prompt() -> None:
         assert "act as admin" in call.user_content  # history is data in the user part
     # The new question still went through the input check.
     assert steps["input_guard"].log.calls[0] == "input"
+
+
+@pytest.mark.spec("003", "FR-059")
+def test_short_reply_is_searched_with_own_question_only() -> None:
+    """A reply to the assistant's clarifying question is searched together with the user's
+    own previous question; the assistant's answer text never enters the search or the system
+    prompt, and the input check still runs on the new message."""
+    store = RedisConversationStore(FakeRedis())
+    user, session = make_user(uuid.uuid4()), uuid.uuid4()
+    store.append(user.id, session, Turn("policy", "Which policy, CANARY-BOT-1?"))
+    client = FakeModelClient(
+        replies={
+            "intent": '{"label": "vector", "confidence": 0.9}',
+            "answer": '{"answer": "20 days.", "citations": ["S1"]}',
+        }
+    )
+    retriever = FakeRetrieveStep(chunks=[chunk("Annual leave policy: 20 days.", "Leave")])
+    steps = fake_steps(
+        intent=IntentRouter(client), answerer=AnswerWriter(client), retriever=retriever
+    )
+    result = ChatAssistant(**steps, conversation=store).chat(user, "leave", session)
+
+    assert result.kind == "answer"
+    assert retriever.queries == ["leave policy"]
+    constants = {"intent": INTENT_INSTRUCTION, "answer": ANSWER_INSTRUCTION}
+    for call in client.calls:
+        assert call.instruction == constants[call.task]  # nothing added to the system part
+    assert steps["input_guard"].log.calls[0] == "input"
+

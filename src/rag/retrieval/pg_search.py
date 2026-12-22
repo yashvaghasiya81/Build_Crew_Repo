@@ -21,10 +21,12 @@ from rag.access import User
 from rag.retrieval.config import RetrievalConfig
 from rag.shared import RetrievedChunk, VisibleDocument
 
-# The app-level ACL filter. Bind parameters only; the user's groups come from the DB via
-# `access` for this request, independently of RLS's own `app_current_groups()`.
+# The app-level ACL filter. Bind parameters only; the user's tenant and groups come from the DB
+# via `access` for this request, independently of RLS's own `app_current_tenant()` and
+# `app_current_groups()` (spec 015 FR-005: the tenant is checked by both layers too).
 APP_ACL_FILTER = (
-    "(CAST(:uid AS uuid) = ANY (c.allowed_users) OR c.allowed_groups && CAST(:gids AS uuid[]))"
+    "(c.tenant_id = CAST(:tid AS uuid) AND "
+    "(CAST(:uid AS uuid) = ANY (c.allowed_users) OR c.allowed_groups && CAST(:gids AS uuid[])))"
 )
 
 _SEMANTIC = """
@@ -137,6 +139,18 @@ class PgChunkSearch:
         rows = session.execute(text(self.documents_sql), self._acl_params(user)).all()
         return [VisibleDocument(row.source, row.source_id, row.title, row.id) for row in rows]
 
+    def profile(self, session: Session, user: User) -> tuple[str | None, list[str]]:
+        """The user's company name and group names (spec 013 FR-012); own tenant only."""
+        row = session.execute(
+            text(
+                "SELECT (SELECT name FROM tenants WHERE id = :tenant) AS company, "
+                "ARRAY(SELECT name FROM groups WHERE id = ANY(CAST(:groups AS uuid[])) "
+                "AND tenant_id = :tenant ORDER BY name) AS groups"
+            ),
+            {"tenant": str(user.tenant_id), "groups": [str(g) for g in user.groups]},
+        ).one()
+        return row.company, list(row.groups or [])
+
     @property
     def document_chunks_sql(self) -> str:
         return _DOCUMENT_CHUNKS.format(acl=self.acl_filter)
@@ -154,7 +168,11 @@ class PgChunkSearch:
 
     @staticmethod
     def _acl_params(user: User) -> dict[str, Any]:
-        return {"uid": str(user.id), "gids": [str(g) for g in sorted(user.groups)]}
+        return {
+            "tid": str(user.tenant_id),
+            "uid": str(user.id),
+            "gids": [str(g) for g in sorted(user.groups)],
+        }
 
 
 def _chunk(row: Any, rank: int) -> RetrievedChunk:

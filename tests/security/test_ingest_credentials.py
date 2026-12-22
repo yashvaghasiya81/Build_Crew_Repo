@@ -2,7 +2,7 @@
 
 The ingest DSN (`INGEST_DATABASE_URL`, the `rag_ingest` writer) lives only in
 `rag.ingestion.settings.IngestSettings`, read from the process env or a git-ignored
-`.env.ingest` that no compose service loads. The API's `Settings` has no field for it and
+`.env.ingest` that only the compose `worker` loads (spec 019 FR-006). The API's `Settings` has no field for it and
 the API never imports `rag.ingestion`.
 """
 
@@ -12,8 +12,10 @@ import shutil
 import subprocess
 import sys
 from pathlib import Path
+from typing import Any
 
 import pytest
+import yaml
 from pydantic import SecretStr
 
 from rag.shared.settings import Settings
@@ -98,11 +100,41 @@ def test_env_ingest_file_is_git_ignored() -> None:
     assert result.returncode == 0, ".env.ingest must be listed in .gitignore"
 
 
+INGEST_SECRET_NAMES = (
+    ".env.ingest",
+    "INGEST_DATABASE_URL",
+    "RAG_INGEST_PASSWORD",
+    "tenant_ingest.json",  # spec 020 FR-006
+)
+
+
 @pytest.mark.spec("002", "FR-066")
-@pytest.mark.parametrize("name", [".env.ingest", "INGEST_DATABASE_URL", "RAG_INGEST_PASSWORD"])
-def test_compose_never_references_ingest_credentials(name: str) -> None:
-    compose = (REPO_ROOT / "docker-compose.yml").read_text(encoding="utf-8")
-    assert name not in compose
+@pytest.mark.spec("019", "FR-006")
+@pytest.mark.spec("020", "FR-006")
+def test_only_the_worker_service_holds_ingest_credentials() -> None:
+    """Only the compose `worker` (no port, serves no requests) loads `.env.ingest`; the API and
+    every other service never reference the ingest credentials, and the worker gets no `.env`."""
+    compose = yaml.safe_load((REPO_ROOT / "docker-compose.yml").read_text(encoding="utf-8"))
+    services: dict[str, Any] = compose["services"]
+    for name, service in services.items():
+        if name == "worker":
+            continue
+        text = json.dumps(service)
+        for secret in INGEST_SECRET_NAMES:
+            assert secret not in text, f"compose service {name} references {secret}"
+    rest = json.dumps({k: v for k, v in compose.items() if k != "services"})
+    assert not any(secret in rest for secret in INGEST_SECRET_NAMES)
+
+    worker = services["worker"]
+    env_files = worker["env_file"] if isinstance(worker["env_file"], list) else [worker["env_file"]]
+    assert env_files == [".env.ingest"], "the worker loads the ingest file and nothing else"
+    assert "ports" not in worker
+    assert "rag.ingestion.worker" in worker["command"]
+    assert not any(
+        k in json.dumps(worker.get("environment", {})) for k in ("JWT_SECRET", "DATABASE_URL")
+    )
+    # Spec 020: the tenant app logins are the API's, never the worker's.
+    assert "tenant_app.json" not in json.dumps(worker)
 
 
 @pytest.mark.spec("002", "FR-066")

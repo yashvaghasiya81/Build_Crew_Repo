@@ -1,7 +1,7 @@
 // Calls to the Build_Crew API (spec 003). The token is passed in by the caller and is
 // never stored here or in browser storage (FR-048).
 
-const API_URL: string = import.meta.env.VITE_API_URL ?? "http://localhost:8000";
+export const API_URL: string = import.meta.env.VITE_API_URL ?? "http://localhost:8000";
 
 export class Unauthorized extends Error {}
 /** Sign-in refused: wrong email or password. */
@@ -22,7 +22,7 @@ export type ChatResponse = {
 
 /** One API call. A 401 always throws `Unauthorized`; other statuses are left to the caller. */
 export async function request(
-  method: "GET" | "POST" | "PATCH" | "DELETE",
+  method: "GET" | "POST" | "PUT" | "PATCH" | "DELETE",
   path: string,
   body?: unknown,
   token?: string,
@@ -43,10 +43,10 @@ function post(path: string, body: unknown, token?: string): Promise<Response> {
   return request("POST", path, body, token);
 }
 
-export async function login(email: string, password: string): Promise<string> {
+export async function login(email: string, password: string, tenant?: string): Promise<string> {
   let res: Response;
   try {
-    res = await post("/auth/login", { email, password });
+    res = await post("/auth/login", tenant ? { email, password, tenant } : { email, password });
   } catch (err) {
     if (err instanceof Unauthorized) throw new LoginRefused();
     throw new ServiceUnavailable(); // network failure, CORS refusal, server down
@@ -55,6 +55,22 @@ export async function login(email: string, password: string): Promise<string> {
   if (!res.ok) throw new LoginRefused();
   const data: { access_token: string } = await res.json();
   return data.access_token;
+}
+
+/** Where the SSO sign-in page lives: the gateway origin the API is served from (spec 016). */
+export const SSO_ORIGIN: string = new URL(API_URL, window.location.href).origin;
+
+export type AuthConfig = { password_login: boolean; sso: boolean };
+
+/** Which sign-in methods are on. If the API can't say, offer both (the server still decides). */
+export async function authConfig(): Promise<AuthConfig> {
+  try {
+    const res = await request("GET", "/auth/config");
+    if (res.ok) return res.json();
+  } catch {
+    // fall through
+  }
+  return { password_login: true, sso: true };
 }
 
 export async function logout(token: string): Promise<void> {
@@ -81,5 +97,14 @@ export async function chat(token: string, question: string, sessionId: string): 
     const data: { detail?: string } = await res.json().catch(() => ({}));
     throw new Error(data.detail ?? "Something went wrong. Please try again later.");
   }
+  return res.json();
+}
+
+export type Me = { id: string; email: string; role: "admin" | "member"; tenant_id: string };
+
+/** Who is signed in, with the role the server loaded from the database (spec 017). */
+export async function me(token: string): Promise<Me> {
+  const res = await request("GET", "/auth/me", undefined, token);
+  if (!res.ok) throw new ServiceUnavailable();
   return res.json();
 }

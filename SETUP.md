@@ -30,7 +30,7 @@ Fill in your own Gemini / Groq / Anthropic API keys in `.env`. Never commit this
 | `api` | built from repo `Dockerfile` (`python:3.12-slim` + `uv sync`) | FastAPI app (uvicorn with `--proxy-headers`, so logs show the client IP the gateway forwards). Bind-mounts `./src` and `./configs` so local edits apply live. | none (gateway: `/api`) |
 | (no `worker` service) | — | The scheduled sync runs on the host: `uv run arq rag.ingestion.worker.WorkerSettings` (it needs `.env.ingest`, which no compose service may hold). | — |
 | `web` | `frontend/website/Dockerfile` (Vite build + preview) | Cubegle Assistant: full-page chat website. Calls the API at the relative `/api`. | 127.0.0.1:5173 |
-| `widget` | `frontend/widget/Dockerfile` | CubexHR HRMS with the embeddable chatbot inside (spec 012). Calls the API through the gateway (`http://localhost/api`). | 5174 |
+| `widget` | `frontend/widget/Dockerfile` | CubexHR HRMS with the embeddable chatbot inside (spec 012). Calls the API through the gateway (`/api` on its own :5174 entrance). | 5174 |
 | `gateway` | `nginx:alpine` + `nginx/nginx.conf` | API gateway (spec 009), the one entry point: `/` → web, `/api/...` → api (prefix removed), `/telegram/webhook` → telegram-webhook. Per-IP limit, 1 MB body cap, 120 s timeout, security headers. JWT, per-user limit, CORS and ACLs stay in the API. | 80 |
 
 `api` depends on `postgres`/`redis` in `docker-compose.yml`, so a plain `docker compose up`

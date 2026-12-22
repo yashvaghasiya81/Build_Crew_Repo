@@ -1,10 +1,11 @@
 """Semantic answer cache in Redis (spec 003 FR-051 – FR-055).
 
-Keys always carry the user id and that user's `acl_version` (security invariant 2):
+Keys always carry the tenant, the user id and that user's `acl_version` (security invariant 2,
+spec 015 FR-007):
 
-- `cache:{user_id}:{acl_version}:{entry_id}`: hash with `emb` (JSON vector) and `payload`
+- `cache:{tenant_id}:{user_id}:{acl_version}:{entry_id}`: hash with `emb` (JSON vector) and `payload`
   (JSON), expiring after the TTL (FR-055).
-- `cacheidx:{user_id}:{acl_version}`: list of entry ids, oldest first, capped at
+- `cacheidx:{tenant_id}:{user_id}:{acl_version}`: list of entry ids, oldest first, capped at
   `max_entries_per_user`.
 
 A different user or a raised `acl_version` reads a different key space, so it can never be
@@ -21,7 +22,7 @@ from rag.shared import Embedder
 
 
 def _prefix(user: User) -> str:
-    return f"{user.id}:{user.acl_version}"
+    return f"{user.tenant_id}:{user.id}:{user.acl_version}"
 
 
 def entry_key(user: User, entry_id: str) -> str:

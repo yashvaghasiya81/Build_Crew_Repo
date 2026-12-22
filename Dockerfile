@@ -9,10 +9,12 @@ RUN apt-get update \
     && apt-get install -y --no-install-recommends tesseract-ocr \
     && rm -rf /var/lib/apt/lists/*
 
-COPY pyproject.toml ./
+COPY pyproject.toml uv.lock ./
 # --extra evals: the OpenInference/OpenTelemetry packages the live app needs to send
 # traces to Phoenix (APP_TRACING=1); without them tracing silently stays off.
-RUN uv sync --no-dev --extra evals || true
+# --frozen: install exactly the versions in uv.lock (the ones the tests ran with), never a
+# fresh resolve that may pull an incompatible release.
+RUN uv sync --frozen --no-install-project --no-dev --extra evals
 
 COPY src ./src
 COPY configs ./configs

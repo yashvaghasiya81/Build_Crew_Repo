@@ -26,6 +26,7 @@
 - [X] T013 Tests: overview smoke, area matching, chunk-by-id ACL, Telegram format
 - [X] T014 Catalog shortcut for plain list questions + `access` neutral term (FR-010)
 - [X] T015 Stop masking place names in answers (FR-011)
+- [X] T016 Profile answer, own-notes route, "private" neutral term (FR-012)
 - [X] T008 Add the question to `docs/MANUAL_TESTING.md`
 
 ## Dependencies

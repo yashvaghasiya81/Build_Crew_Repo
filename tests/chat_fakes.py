@@ -131,9 +131,11 @@ class FakeRetrieveStep:
     chunks: Sequence[RetrievedChunk] = ()
     error: Exception | None = None
     documents: Sequence[VisibleDocument] = ()
+    queries: list[str] = field(default_factory=list)
 
     def retrieve(self, question: str, user: User) -> list[RetrievedChunk]:
         self.log.calls.append("retrieve")
+        self.queries.append(question)
         if self.error is not None:
             raise self.error
         return list(self.chunks)
@@ -141,6 +143,10 @@ class FakeRetrieveStep:
     def list_documents(self, user: User) -> list[VisibleDocument]:
         self.log.calls.append("list_documents")
         return list(self.documents)
+
+    def profile(self, user: User) -> tuple[str | None, list[str]]:
+        self.log.calls.append("profile")
+        return "Cubegle", ["HR"]
 
     def document_chunks(
         self, user: User, document_ids: Sequence[uuid.UUID], per_document: int = 2

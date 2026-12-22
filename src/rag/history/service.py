@@ -7,6 +7,7 @@ for it (`save_history`), and the Telegram bot never does (FR-003).
 
 import uuid
 from collections.abc import Sequence
+from pathlib import Path
 
 from rag.history.base import ConversationDetail, ConversationSummary, HistoryStore, SavedTurn
 from rag.shared import Turn
@@ -66,10 +67,15 @@ class ChatHistory:
         ]
 
 
-def build_chat_history(database_url: str) -> ChatHistory:
-    """The production history: Postgres as `rag_app`, every call in a `user_session` (RLS)."""
+def build_chat_history(database_url: str, passwords_file: Path | None = None) -> ChatHistory:
+    """The production history: Postgres as `rag_app`, every call in a `user_session` (RLS),
+    on the user's own tenant database (spec 020)."""
     from rag.history.sql_store import SqlHistoryStore
-    from rag.shared import make_engine, user_session
+    from rag.shared import app_databases, make_engine, user_session
 
-    engine = make_engine(database_url)
+    engine = (
+        app_databases(database_url, passwords_file)
+        if passwords_file is not None
+        else make_engine(database_url)
+    )
     return ChatHistory(SqlHistoryStore(lambda user_id: user_session(engine, user_id)))

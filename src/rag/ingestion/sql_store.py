@@ -10,6 +10,11 @@ Each mutating method is one transaction that:
 - bumps `acl_version` by exactly 1 for every user who could see the document before or
   can see it after, members of its groups included (FR-031, FR-033, FR-060, FR-061).
 
+Spec 015: a store belongs to ONE tenant. It sets the session setting `app.tenant_id` on its
+connection, which the `*_ingest_tenant` RLS policies require on every row `rag_ingest` reads or
+writes, and every query here also filters by that tenant (both layers). New rows get the tenant
+from the column default (`app_row_tenant()`).
+
 Statements are parameterised; the engine is created with `hide_parameters=True` by
 `service.run_sync`, so a database error never carries chunk text into a message.
 """
@@ -30,10 +35,11 @@ from rag.ingestion.base import (
     TableLoad,
 )
 from rag.ingestion.tables import PREDEFINED_TABLES, TableRejected, TableSpec
+from rag.shared.tenancy import CUBEGLE_TENANT_ID
 
 _OLD_ACL = text(
     "SELECT id, allowed_users, allowed_groups FROM documents "
-    "WHERE source = :source AND source_id = :sid FOR UPDATE"
+    "WHERE tenant_id = :tid AND source = :source AND source_id = :sid FOR UPDATE"
 )
 
 _BUMP = text(
@@ -61,9 +67,18 @@ def _vector(values: Sequence[float]) -> str:
 class SqlIngestionStore:
     """Store for one source: every read, write and delete is scoped to `source` (spec 008, FR-013)."""
 
-    def __init__(self, conn: Connection, source: str = "local") -> None:
+    def __init__(
+        self, conn: Connection, source: str = "local", tenant_id: uuid.UUID = CUBEGLE_TENANT_ID
+    ) -> None:
         self._conn = conn
         self.source = source
+        self.tenant_id = tenant_id
+        # Session-level: it holds for every transaction of this connection. A plain SET, as
+        # rag_ingest may not call set_config (migration 0004); the value is a uuid.UUID
+        # rendered by Python, never text from a source file.
+        tid = str(uuid.UUID(str(tenant_id)))
+        with conn.begin():
+            conn.execute(text(f"SET app.tenant_id = '{tid}'"))
 
     # -- lock and reads --------------------------------------------------------------
 
@@ -89,9 +104,9 @@ class SqlIngestionStore:
             rows = self._conn.execute(
                 text(
                     "SELECT id, source_id, content_hash, allowed_users, allowed_groups, title "
-                    "FROM documents WHERE source = :source"
+                    "FROM documents WHERE tenant_id = :tid AND source = :source"
                 ),
-                {"source": self.source},
+                {"tid": self.tenant_id, "source": self.source},
             ).all()
         return {
             r.source_id: StoredDocument(
@@ -114,9 +129,10 @@ class SqlIngestionStore:
         with self._conn.begin():
             rows = self._conn.execute(
                 text(
-                    "SELECT lower(email) AS email, id FROM users WHERE lower(email) = ANY(:emails)"
+                    "SELECT lower(email) AS email, id FROM users "
+                    "WHERE tenant_id = :tid AND lower(email) = ANY(:emails)"
                 ),
-                {"emails": wanted},
+                {"tid": self.tenant_id, "emails": wanted},
             ).all()
         found: dict[str, list[uuid.UUID]] = {}
         for r in rows:
@@ -131,15 +147,17 @@ class SqlIngestionStore:
         wanted = sorted(set(names))
         with self._conn.begin():
             rows = self._conn.execute(
-                text("SELECT name, id FROM groups WHERE name = ANY(:names)"),
-                {"names": wanted},
+                text("SELECT name, id FROM groups WHERE tenant_id = :tid AND name = ANY(:names)"),
+                {"tid": self.tenant_id, "names": wanted},
             ).all()
         return {r.name: r.id for r in rows}
 
     # -- document changes (one transaction each) -------------------------------------
 
     def _old(self, source_id: str) -> Any:
-        return self._conn.execute(_OLD_ACL, {"source": self.source, "sid": source_id}).one_or_none()
+        return self._conn.execute(
+            _OLD_ACL, {"tid": self.tenant_id, "source": self.source, "sid": source_id}
+        ).one_or_none()
 
     def _bump(self, users: set[uuid.UUID], groups: set[uuid.UUID]) -> None:
         if users or groups:
@@ -251,7 +269,8 @@ class SqlIngestionStore:
     def table_sources(self) -> dict[str, str]:
         with self._conn.begin():
             rows = self._conn.execute(
-                text("SELECT source_id, content_hash FROM table_sources")
+                text("SELECT source_id, content_hash FROM table_sources WHERE tenant_id = :tid"),
+                {"tid": self.tenant_id},
             ).all()
         return {r.source_id: r.content_hash for r in rows}
 
@@ -307,8 +326,8 @@ class SqlIngestionStore:
         with self._conn.begin():
             self._check_owner_scoped(spec)
             self._conn.execute(
-                text(f'DELETE FROM "{spec.name}" WHERE source_id = :sid'),
-                {"sid": load.source_id},
+                text(f'DELETE FROM "{spec.name}" WHERE tenant_id = :tid AND source_id = :sid'),
+                {"tid": self.tenant_id, "sid": load.source_id},
             )
             for row in load.rows:
                 self._conn.execute(
@@ -318,7 +337,7 @@ class SqlIngestionStore:
             self._conn.execute(
                 text(
                     "INSERT INTO table_sources (source_id, table_name, content_hash) "
-                    "VALUES (:sid, :t, :h) ON CONFLICT (source_id) DO UPDATE SET "
+                    "VALUES (:sid, :t, :h) ON CONFLICT (tenant_id, source_id) DO UPDATE SET "
                     "table_name = EXCLUDED.table_name, content_hash = EXCLUDED.content_hash, "
                     "loaded_at = now()"
                 ),
@@ -327,7 +346,7 @@ class SqlIngestionStore:
             self._conn.execute(
                 text(
                     "INSERT INTO table_catalog (table_name, description, columns, owner_column) "
-                    "VALUES (:t, :d, CAST(:c AS jsonb), :o) ON CONFLICT (table_name) DO UPDATE "
+                    "VALUES (:t, :d, CAST(:c AS jsonb), :o) ON CONFLICT (tenant_id, table_name) DO UPDATE "
                     "SET description = EXCLUDED.description, columns = EXCLUDED.columns, "
                     "owner_column = EXCLUDED.owner_column"
                 ),
@@ -344,20 +363,27 @@ class SqlIngestionStore:
         entry once the table has no rows left (FR-048)."""
         with self._conn.begin():
             table = self._conn.execute(
-                text("SELECT table_name FROM table_sources WHERE source_id = :sid"),
-                {"sid": source_id},
+                text(
+                    "SELECT table_name FROM table_sources WHERE tenant_id = :tid AND source_id = :sid"
+                ),
+                {"tid": self.tenant_id, "sid": source_id},
             ).scalar_one_or_none()
             if table is None or table not in PREDEFINED_TABLES:
                 return
             self._conn.execute(
-                text(f'DELETE FROM "{table}" WHERE source_id = :sid'),
-                {"sid": source_id},
+                text(f'DELETE FROM "{table}" WHERE tenant_id = :tid AND source_id = :sid'),
+                {"tid": self.tenant_id, "sid": source_id},
             )
             self._conn.execute(
-                text("DELETE FROM table_sources WHERE source_id = :sid"), {"sid": source_id}
+                text("DELETE FROM table_sources WHERE tenant_id = :tid AND source_id = :sid"),
+                {"tid": self.tenant_id, "sid": source_id},
             )
-            left = self._conn.execute(text(f'SELECT count(*) FROM "{table}"')).scalar_one()
+            left = self._conn.execute(
+                text(f'SELECT count(*) FROM "{table}" WHERE tenant_id = :tid'),
+                {"tid": self.tenant_id},
+            ).scalar_one()
             if left == 0:
                 self._conn.execute(
-                    text("DELETE FROM table_catalog WHERE table_name = :t"), {"t": table}
+                    text("DELETE FROM table_catalog WHERE tenant_id = :tid AND table_name = :t"),
+                    {"tid": self.tenant_id, "t": table},
                 )

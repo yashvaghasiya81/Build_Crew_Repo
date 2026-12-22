@@ -3,7 +3,8 @@
 The `rag_ingest` database URL and every source credential live here and nowhere else: not in
 `rag.shared.Settings`, not in `.env`, and not in any compose service. They are read from the
 process environment or from a git-ignored `.env.ingest`, so the request-serving API never
-holds the writer's or a source's credentials. Nothing in `rag.api` imports this module.
+holds the writer's or a source's credentials. Nothing in `rag.api` imports this module. Of the
+compose services only `worker` (spec 019 FR-006) loads `.env.ingest`.
 
 `SourcesConfig` is the non-secret part, read from `configs/sources.yaml`.
 """
@@ -12,6 +13,10 @@ from pathlib import Path
 
 from pydantic import BaseModel, ConfigDict, Field, SecretStr
 from pydantic_settings import BaseSettings, SettingsConfigDict
+from sqlalchemy.engine import make_url
+
+from rag.shared.db import normalize_url
+from rag.shared.settings import REPO_ROOT
 
 
 class IngestSettings(BaseSettings):
@@ -19,6 +24,18 @@ class IngestSettings(BaseSettings):
 
     # postgresql://rag_ingest:<password>@host:5432/rag_assistant (never the owner URL).
     ingest_database_url: SecretStr
+    # Spec 019: inside Docker the URL's `localhost` is the container itself, so the `worker`
+    # service sets INGEST_DB_HOST=postgres. Not a secret; the password is never copied.
+    ingest_db_host: str | None = None
+    # Spec 020: passwords of the tenant databases' ingest logins (`rag_ingest_<slug>`), a
+    # git-ignored JSON file written by scripts/tenant_db.py; only the worker mounts it.
+    tenant_ingest_passwords_file: Path = REPO_ROOT / "secrets" / "tenant_ingest.json"
+
+    def database_url(self) -> str:
+        url = normalize_url(self.ingest_database_url.get_secret_value())
+        if self.ingest_db_host:
+            url = make_url(url).set(host=self.ingest_db_host).render_as_string(hide_password=False)
+        return url
 
 
 class SourceCredentials(BaseSettings):

@@ -44,6 +44,7 @@ export function ChatPage(props: {
   email: string;
   onLogout: () => void;
   onUnauthorized: () => void;
+  onAdmin?: () => void;
 }) {
   const [current, setCurrent] = useState<{ id: string; messages: Message[] }>(() => ({
     id: newChatId(),
@@ -125,6 +126,11 @@ export function ChatPage(props: {
           <button type="button" className="ghost-button" aria-label="Connect Telegram" onClick={connect}>
             <TelegramIcon /> <span>Connect Telegram</span>
           </button>
+          {props.onAdmin && (
+            <button type="button" className="ghost-button" onClick={props.onAdmin}>
+              <span>Admin</span>
+            </button>
+          )}
           <span className="account" title={props.email}>
             <span className="avatar" aria-hidden="true">{initial}</span>
             <span className="account-email">{props.email}</span>

@@ -15,7 +15,8 @@ import pytest
 
 SRC = Path(__file__).resolve().parents[2] / "src" / "rag"
 LAYERS = ("retrieval", "routing", "generation", "guardrail", "cache", "sql")
-API_ALLOWED = {"assistant", "access", "shared", "api"}
+# `admin` (spec 017): the admin panel is not a question-pipeline layer; the API wires its routes.
+API_ALLOWED = {"assistant", "access", "admin", "shared", "api"}
 
 
 def _imports(module: str) -> list[tuple[Path, str]]:

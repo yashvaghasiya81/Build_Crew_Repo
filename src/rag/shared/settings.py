@@ -44,6 +44,19 @@ class Settings(BaseSettings):
     telegram_link_hours: int = Field(default=24, gt=0, le=24)
     # Where the Telegram bot reaches the API (the bot calls /chat over HTTP).
     api_base_url: str = "http://localhost:8000"
+    # Single sign-on (spec 016). Password sign-in stays on for dev, tests and evals; production
+    # sets AUTH_PASSWORD_LOGIN=false so only SSO is offered.
+    auth_password_login: bool = True
+    oidc_client_id: str = "build-crew"
+    # The bundled Keycloak as browsers see it (the issuer prefix) and as the API reaches it
+    # inside Docker (for the signing keys).
+    keycloak_public_url: str = "https://192.168.1.11/kc"
+    keycloak_internal_url: str = "http://keycloak:8080/kc"
+    # The gateway's public address (spec 017): used in the widget embed snippet.
+    public_url: str = "https://192.168.1.11"
+    # Spec 020: passwords of the tenant databases' app logins (`rag_app_<slug>`), a git-ignored
+    # JSON file `{"<slug>": "<password>"}` written by scripts/tenant_db.py. Missing = one database.
+    tenant_db_passwords_file: Path = REPO_ROOT / "secrets" / "tenant_app.json"
 
 
 @lru_cache

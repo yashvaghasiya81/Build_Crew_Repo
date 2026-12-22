@@ -14,13 +14,15 @@ canaries (FR-041).
 """
 
 import hashlib
+import uuid
 from collections.abc import Callable, Mapping, Sequence
 from functools import partial
 from pathlib import Path, PurePosixPath
 from typing import Any
 
 import yaml
-from sqlalchemy import create_engine
+from sqlalchemy import create_engine, text
+from sqlalchemy.engine import make_url
 from sqlalchemy.pool import NullPool
 
 from rag.ingestion.base import (
@@ -44,14 +46,16 @@ from rag.ingestion.base import (
 from rag.ingestion.chunk import chunk_text
 from rag.ingestion.connectors import build
 from rag.ingestion.connectors.local import LocalConnector
+from rag.ingestion.connectors.upload import UploadConnector
 from rag.ingestion.parse import ParseError, extract_text
 from rag.ingestion.settings import IngestSettings, SourceCredentials, SourcesConfig
 from rag.ingestion.sql_store import SqlIngestionStore
 from rag.ingestion.tables import TableRejected, parse_rows, table_spec
-from rag.shared.db import normalize_url
+from rag.shared.db import TenantDatabaseUnavailable, load_passwords, login_name
 from rag.shared.embeddings import Embedder, get_embedder
 from rag.shared.logging import configure_logging, get_logger
 from rag.shared.settings import REPO_ROOT
+from rag.shared.tenancy import CUBEGLE_SLUG, is_valid_slug
 
 log = get_logger("rag.ingestion")
 
@@ -400,15 +404,87 @@ def _yaml(path: Path) -> dict[str, Any]:
     return loaded
 
 
+UPLOAD_SOURCE = UploadConnector.source
+TENANTS_ROOT = REPO_ROOT / "data" / "tenants"
+
+
+class UnknownTenant(Exception):
+    """`--tenant` names no tenant (or not a valid slug): the sync stops before writing."""
+
+
+def _tenant_id(engine: Any, slug: str) -> uuid.UUID:
+    if not is_valid_slug(slug):
+        raise UnknownTenant(slug)
+    with engine.connect() as conn:
+        found = conn.execute(
+            text("SELECT id FROM tenants WHERE slug = :s AND status = 'active'"), {"s": slug}
+        ).scalar_one_or_none()
+    if not isinstance(found, uuid.UUID):
+        raise UnknownTenant(slug)
+    return found
+
+
+def active_tenants(settings: IngestSettings | None = None) -> list[str]:
+    """Slugs of the active tenants (spec 017: the worker syncs each one's uploads)."""
+    settings = settings or IngestSettings()  # type: ignore[call-arg]
+    engine = create_engine(settings.database_url(), poolclass=NullPool)
+    try:
+        with engine.connect() as conn:
+            rows = conn.execute(
+                text("SELECT slug FROM tenants WHERE status = 'active' ORDER BY slug")
+            ).scalars()
+            return [str(r) for r in rows]
+    finally:
+        engine.dispose()
+
+
+def tenant_slug(tenant_id: uuid.UUID, settings: IngestSettings | None = None) -> str | None:
+    """Slug of an active tenant by id (spec 019: an upload job names its tenant by id)."""
+    settings = settings or IngestSettings()  # type: ignore[call-arg]
+    engine = create_engine(settings.database_url(), poolclass=NullPool)
+    try:
+        with engine.connect() as conn:
+            found = conn.execute(
+                text("SELECT slug FROM tenants WHERE id = :id AND status = 'active'"),
+                {"id": tenant_id},
+            ).scalar_one_or_none()
+    finally:
+        engine.dispose()
+    return str(found) if found is not None else None
+
+
+def _tenant_engine(
+    settings: IngestSettings, directory: Any, tenant_id: uuid.UUID, slug: str
+) -> Any:
+    """The tenant's own database as `rag_ingest_<slug>` (spec 020), else the directory itself."""
+    with directory.connect() as conn:
+        database = conn.execute(
+            text("SELECT database_name FROM tenants WHERE id = :id"), {"id": tenant_id}
+        ).scalar_one_or_none()
+    if database is None:
+        return directory
+    password = load_passwords(settings.tenant_ingest_passwords_file).get(slug)
+    if not password:
+        raise TenantDatabaseUnavailable(slug)
+    url = make_url(settings.database_url()).set(
+        username=login_name("rag_ingest", slug), password=password, database=str(database)
+    )
+    return create_engine(url, hide_parameters=True, echo=False, poolclass=NullPool)
+
+
 def run_sync(
-    settings: IngestSettings | None = None, only: str | None = None
+    settings: IngestSettings | None = None, only: str | None = None, tenant: str | None = None
 ) -> dict[str, SyncReport]:
     """Production wiring: one sync per enabled source, in `sources.yaml` order.
 
-    Each source gets its own store (`rag_ingest` connection, scoped to that source) and its
-    own lock. Reads only `IngestSettings`, `SourceCredentials` and the non-secret YAML configs;
-    the shared `Settings` (and with it `JWT_SECRET`) is never loaded in the sync process.
-    `only` syncs one named source.
+    Each source gets its own store (`rag_ingest` connection, scoped to that source and to one
+    tenant) and its own lock. Reads only `IngestSettings`, `SourceCredentials` and the
+    non-secret YAML configs; the shared `Settings` (and with it `JWT_SECRET`) is never loaded in
+    the sync process. `only` syncs one named source.
+
+    `tenant` (spec 015 FR-011): None or `cubegle` syncs Cubegle's sources exactly as before;
+    any other slug syncs that tenant's folder `data/tenants/<slug>/raw` with the local
+    connector only. An unknown slug raises `UnknownTenant` before anything is written.
     """
     settings = settings or IngestSettings()  # type: ignore[call-arg]
     configure_logging()
@@ -416,26 +492,45 @@ def run_sync(
     creds = SourceCredentials()
     chunking = _yaml(RAG_CONFIG)["chunking"]
     engine = create_engine(
-        normalize_url(settings.ingest_database_url.get_secret_value()),
+        settings.database_url(),
         hide_parameters=True,
         echo=False,
         poolclass=NullPool,
     )
     reports: dict[str, SyncReport] = {}
+    data_engine = engine
     try:
-        for name in sources.enabled():
+        slug = tenant or CUBEGLE_SLUG
+        tenant_id = _tenant_id(engine, slug)
+        # Spec 020 FR-005: a tenant with its own database is written there, with its own login.
+        data_engine = _tenant_engine(settings, engine, tenant_id, slug)
+        # Spec 017: every tenant also has the admin-panel uploads as source `upload`.
+        names = [*(sources.enabled() if slug == CUBEGLE_SLUG else ["local"]), UPLOAD_SOURCE]
+        for name in names:
             if only is not None and name != only:
                 continue
-            connector = build(name, sources, creds)
-            with engine.connect() as conn:
-                reports[name] = sync(
+            with data_engine.connect() as conn:
+                connector: Connector
+                if name == UPLOAD_SOURCE:
+                    connector = UploadConnector(conn, tenant_id)
+                elif slug == CUBEGLE_SLUG:
+                    connector = build(name, sources, creds)
+                else:
+                    root = TENANTS_ROOT / slug / "raw"
+                    connector = LocalConnector(root, sources.connectors.local.manifest)
+                report = sync(
                     connector,
-                    SqlIngestionStore(conn, source=connector.source),
+                    SqlIngestionStore(conn, source=connector.source, tenant_id=tenant_id),
                     get_embedder(),
                     chunk_size=int(chunking["size"]),
                     overlap=int(chunking["overlap"]),
                     register_path=CANARY_REGISTER,
                 )
+                if isinstance(connector, UploadConnector) and report.aborted is None:
+                    connector.mark_results(report)
+                reports[name] = report
     finally:
+        if data_engine is not engine:
+            data_engine.dispose()
         engine.dispose()
     return reports

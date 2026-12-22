@@ -280,6 +280,7 @@ Terms used below:
 - **FR-043**: WHEN a `/chat` request carries no session id, THE SYSTEM SHALL handle the question with no previous turns. — *Test*: `tests/integration/test_conversation.py::test_no_session_means_standalone_question`
 - **FR-044**: IF a request carries a session id used by another user, THEN THE SYSTEM SHALL give it none of the other user's turns. — *Test*: `tests/security/test_conversation_security.py::test_session_never_crosses_users`
 - **FR-045**: THE SYSTEM SHALL keep previous turns only as conversation data in the user part of a model request, never in the system instructions, and run the input check on each new question. — *Test*: `tests/security/test_conversation_security.py::test_previous_turns_never_in_system_prompt`
+- **FR-059**: WHEN the assistant's previous answer in a session was a clarifying question and the new message is a short reply (at most 4 words), THE SYSTEM SHALL read the reply as the answer to that question (intent) and search with the reply plus the user's own previous question, never with answer or document text. — *Test*: `tests/security/test_conversation_security.py::test_short_reply_is_searched_with_own_question_only`
 
 **Chat widget**
 

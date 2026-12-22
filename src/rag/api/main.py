@@ -8,7 +8,7 @@ wiring is built at startup from settings, after the data-policy check.
 
 import hmac
 import uuid
-from collections.abc import AsyncIterator
+from collections.abc import AsyncIterator, Callable
 from contextlib import asynccontextmanager
 from datetime import datetime
 from pathlib import Path
@@ -18,7 +18,6 @@ import yaml
 from fastapi import Depends, FastAPI, Header, HTTPException, Request, Response, status
 from fastapi.exception_handlers import request_validation_exception_handler
 from fastapi.exceptions import RequestValidationError
-from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from pydantic import BaseModel, StrictBool, StrictStr
@@ -28,12 +27,18 @@ from rag.access import (
     AccessService,
     AuthError,
     LocalJWTProvider,
+    OidcVerifier,
     RedisBotLinkStore,
     RedisLinkCodeStore,
     RedisRevocationStore,
     SqlUserGroupStore,
     User,
 )
+from rag.admin import AdminService, SqlAdminStore
+from rag.api.admin_routes import build_admin_router
+from rag.api.cors import TenantCORSMiddleware
+from rag.api.upload_jobs import UploadJobs
+from rag.api.widget_routes import build_widget_router
 from rag.assistant import (
     ChatAssistant,
     ChatFailed,
@@ -50,12 +55,13 @@ from rag.shared import (
     RateLimitConfig,
     RateLimited,
     RateLimiter,
+    TenantDatabases,
+    app_databases,
     app_tracing,
     configure_logging,
     enforce_data_policy,
     get_logger,
     get_settings,
-    make_engine,
     metering,
 )
 
@@ -75,12 +81,32 @@ _UNAUTHORIZED = HTTPException(
 class LoginRequest(BaseModel):
     email: str
     password: str
+    # The company slug (spec 015 FR-010). Omitted = cubegle, so existing clients are unchanged.
+    tenant: str | None = None
+
+
+class OidcExchangeRequest(BaseModel):
+    """The sign-in page sends the ID token, the tenant it signed in for and its nonce. Nothing
+    else is read (spec 016 FR-003)."""
+
+    id_token: StrictStr
+    tenant: StrictStr
+    nonce: StrictStr
+
+
+class AuthConfigResponse(BaseModel):
+    password_login: bool
+    sso: bool
 
 
 class TokenResponse(BaseModel):
     access_token: str
     token_type: str = "bearer"
     expires_in: int
+
+
+class OidcTokenResponse(TokenResponse):
+    email: str
 
 
 class LinkCodeResponse(BaseModel):
@@ -117,6 +143,8 @@ class MeResponse(BaseModel):
     id: str
     email: str
     groups: list[str]
+    tenant_id: str
+    role: str
 
 
 class ChatRequest(BaseModel):
@@ -246,6 +274,31 @@ def load_max_question_chars(rag_config: Path) -> int:
     return int((config.get("chat") or {}).get("max_question_chars", DEFAULT_MAX_QUESTION_CHARS))
 
 
+def _build_health_checks() -> dict[str, Callable[[], object]]:
+    """The API's own dependencies, as rag_app: the database and Redis (spec 018 FR-008)."""
+    import redis
+    from sqlalchemy import text as sql_text
+
+    settings = get_settings()
+    databases = _databases()
+    client = redis.Redis.from_url(settings.redis_url, socket_timeout=2)
+
+    def database() -> object:
+        # The directory and every tenant database in use (spec 020).
+        for engine in databases.all_engines():
+            with engine.connect() as conn:
+                conn.execute(sql_text("SELECT 1")).scalar_one()
+        return 1
+
+    return {"database": database, "redis": client.ping}
+
+
+def _databases() -> TenantDatabases:
+    """The directory database and each tenant's own database (spec 020)."""
+    settings = get_settings()
+    return app_databases(settings.database_url, settings.tenant_db_passwords_file)
+
+
 def _build_access_service() -> AccessService:
     settings = get_settings()
     enforce_data_policy(settings.data_mode, settings.models_config)
@@ -256,11 +309,14 @@ def _build_access_service() -> AccessService:
     )
     return AccessService(
         provider,
-        SqlUserGroupStore(make_engine(settings.database_url)),
+        SqlUserGroupStore(_databases()),
         link_codes=RedisLinkCodeStore.from_url(settings.redis_url),
         link_key=settings.jwt_secret.get_secret_value().encode("utf-8"),
         bot_links=RedisBotLinkStore.from_url(settings.redis_url),
         bot_link_ttl_seconds=settings.telegram_link_hours * 3600,
+        oidc=OidcVerifier(
+            settings.oidc_client_id, settings.keycloak_public_url, settings.keycloak_internal_url
+        ),
     )
 
 
@@ -308,6 +364,10 @@ def create_app(
     bot_username: str | None = None,
     rate_limiter: RateLimiter | None = None,
     history: ChatHistory | None = None,
+    password_login: bool | None = None,
+    admin_service: AdminService | None = None,
+    cors_ttl_seconds: float = 60.0,
+    health_checks: dict[str, Callable[[], object]] | None = None,
 ) -> FastAPI:
     app_tracing.setup()  # off unless APP_TRACING=1; never stops the app
 
@@ -316,22 +376,33 @@ def create_app(
         if access_service is None:
             configure_logging()
             app.state.access_service = _build_access_service()
-            app.state.history = build_chat_history(get_settings().database_url)
+            app.state.health_checks = _build_health_checks()
+            app.state.admin_service = AdminService(SqlAdminStore(_databases()))
+            app.state.history = build_chat_history(
+                get_settings().database_url, get_settings().tenant_db_passwords_file
+            )
             app.state.assistant = _build_assistant(app.state.history)
             app.state.rate_limiter = _build_rate_limiter()
+            app.state.upload_jobs = UploadJobs(get_settings().redis_url)
             secret = get_settings().telegram_bot_secret
             app.state.bot_secret = secret.get_secret_value() if secret else None
             app.state.bot_username = get_settings().telegram_bot_username
         yield
 
     app = FastAPI(title="Build_Crew RAG Assistant", lifespan=lifespan)
-    # Only the configured frontend origins (website and widget host) may call the API from a
-    # browser (spec 003 FR-050). The token travels in the Authorization header, so no cookies
-    # or credentials mode.
+    # Only the configured development origins and the websites active tenants allowed may call
+    # the API from a browser (spec 003 FR-050, spec 017 FR-011). The token travels in the
+    # Authorization header, so no cookies or credentials mode.
+    def tenant_origins() -> frozenset[str]:
+        service: AccessService | None = getattr(app.state, "access_service", None)
+        return service.allowed_origins() if service is not None else frozenset()
+
     app.add_middleware(
-        CORSMiddleware,
-        allow_origins=parse_origins(widget_origin or _widget_origin()),
-        allow_methods=["GET", "POST", "PATCH", "DELETE"],
+        TenantCORSMiddleware,
+        static_origins=parse_origins(widget_origin or _widget_origin()),
+        origin_loader=tenant_origins,
+        ttl=cors_ttl_seconds,
+        allow_methods=["GET", "POST", "PUT", "PATCH", "DELETE"],
         allow_headers=["Authorization", "Content-Type"],
         allow_credentials=False,
     )
@@ -340,9 +411,12 @@ def create_app(
         app.state.assistant = assistant
         app.state.rate_limiter = rate_limiter
         app.state.history = history
+        app.state.admin_service = admin_service
+        app.state.health_checks = health_checks or {}
     app.state.bot_secret = bot_secret
     app.state.bot_username = bot_username
     limit = max_question_chars or load_max_question_chars(get_settings_rag_config())
+    allow_password = _password_login() if password_login is None else password_login
 
     @app.exception_handler(RequestValidationError)
     async def validation_error(request: Request, exc: RequestValidationError) -> Response:
@@ -358,10 +432,52 @@ def create_app(
     def healthz() -> dict[str, str]:
         return {"status": "ok"}
 
+    @app.get("/healthz/deep")
+    def healthz_deep() -> JSONResponse:
+        """Each dependency is `ok` or `failing` (spec 018 FR-008); never an error message."""
+        result: dict[str, str] = {}
+        for name, check in getattr(app.state, "health_checks", {}).items():
+            try:
+                check()
+                result[name] = "ok"
+            except Exception:  # noqa: BLE001 - only ok/failing may leave the process
+                result[name] = "failing"
+        healthy = all(v == "ok" for v in result.values())
+        return JSONResponse(result, status_code=200 if healthy else 503)
+
+    @app.get("/auth/config")
+    def auth_config(service: Service) -> AuthConfigResponse:
+        return AuthConfigResponse(password_login=allow_password, sso=service.oidc is not None)
+
+    @app.get("/auth/sso/config")
+    def sso_config(tenant: str, service: Service, origin: str | None = None) -> dict[str, object]:
+        config = service.sso_config(tenant, origin.rstrip("/") if origin else None)
+        if config is None:
+            raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Unknown company")
+        return config
+
+    @app.post("/auth/oidc/exchange")
+    def oidc_exchange(body: OidcExchangeRequest, service: Service) -> OidcTokenResponse:
+        # Every failure (issuer, signature, audience, expiry, nonce, unknown user or tenant) is
+        # the same 401 (spec 016 FR-004). The ID token is never logged or stored.
+        if len(body.id_token) > 16384 or len(body.nonce) > 200 or len(body.tenant) > 40:
+            raise _UNAUTHORIZED
+        try:
+            issued, email = service.oidc_login(body.id_token, body.tenant, body.nonce)
+        except AuthError:
+            raise _UNAUTHORIZED from None
+        return OidcTokenResponse(
+            access_token=issued.access_token, expires_in=issued.expires_in, email=email
+        )
+
     @app.post("/auth/login")
     def login(body: LoginRequest, service: Service) -> TokenResponse:
+        if not allow_password:
+            raise HTTPException(
+                status_code=status.HTTP_403_FORBIDDEN, detail="Password sign-in is turned off."
+            )
         try:
-            issued = service.login(body.email, body.password)
+            issued = service.login(body.email, body.password, body.tenant)
         except AuthError:
             raise _UNAUTHORIZED from None
         return TokenResponse(access_token=issued.access_token, expires_in=issued.expires_in)
@@ -377,7 +493,11 @@ def create_app(
     @app.get("/auth/me")
     def me(user: CurrentUser) -> MeResponse:
         return MeResponse(
-            id=str(user.id), email=user.email, groups=sorted(str(g) for g in user.groups)
+            id=str(user.id),
+            email=user.email,
+            groups=sorted(str(g) for g in user.groups),
+            tenant_id=str(user.tenant_id),
+            role=user.role,
         )
 
     @app.post("/auth/link-code", status_code=status.HTTP_201_CREATED)
@@ -532,6 +652,11 @@ def create_app(
             raise _NOT_FOUND
         return Response(status_code=status.HTTP_204_NO_CONTENT)
 
+    # Spec 017: the admin panel. The role check uses the same per-request DB load as every route.
+    app.include_router(build_admin_router(current_user, lambda: get_settings().public_url))
+    # Spec 018: the embeddable widget's public config and chat frame.
+    app.include_router(build_widget_router(get_access_service))
+
     return app
 
 
@@ -557,6 +682,13 @@ def _save(
 
 
 DEFAULT_WIDGET_ORIGINS = "http://localhost:5173,http://localhost:5174"
+
+
+def _password_login() -> bool:
+    """`AUTH_PASSWORD_LOGIN` (spec 016 FR-008), default on; read without the full settings."""
+    import os
+
+    return os.environ.get("AUTH_PASSWORD_LOGIN", "true").strip().lower() not in ("0", "false", "no")
 
 
 def _widget_origin() -> str:

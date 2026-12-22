@@ -20,7 +20,7 @@ from sqlalchemy import Engine
 from sqlalchemy.orm import Session
 
 from rag.access import User
-from rag.shared import DataOutcome, DataOutcomeKind, Turn, user_session
+from rag.shared import DataOutcome, DataOutcomeKind, TenantDatabases, Turn, user_session
 from rag.sql.base import CatalogSource, QueryRejected, QueryRunner, QueryWriter
 from rag.sql.catalog import PgCatalogSource
 from rag.sql.config import SqlPolicy, load_sql_policy
@@ -64,7 +64,9 @@ class DataRoute:
         return DataOutcome(kind=kind, result=result, sql_text=query.sql, models=draft.models)
 
 
-def build_data_route(engine: Engine, writer: QueryWriter, rag_config: Path) -> DataRoute:
+def build_data_route(
+    engine: Engine | TenantDatabases, writer: QueryWriter, rag_config: Path
+) -> DataRoute:
     """The production data route on the `rag_app` engine. `writer` is the ADK SQL agent
     (`AdkQueryWriter`) once 003's model router exists, or a fake in tests."""
     policy = load_sql_policy(rag_config)

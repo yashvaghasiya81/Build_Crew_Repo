@@ -56,6 +56,11 @@ class Retriever:
         with self._sessions(user.id) as session:
             return self._search.documents(session, user)
 
+    def profile(self, user: User) -> tuple[str | None, list[str]]:
+        """The user's company and group names, read in the user's own session (FR-012)."""
+        with self._sessions(user.id) as session:
+            return self._search.profile(session, user)
+
     def document_chunks(
         self, user: User, document_ids: Sequence[uuid.UUID], per_document: int = 2
     ) -> list[RetrievedChunk]:

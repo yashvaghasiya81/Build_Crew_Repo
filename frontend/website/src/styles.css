@@ -321,3 +321,15 @@ button:disabled { cursor: default; }
   text-align: center;
 }
 .telegram-note a { color: var(--c-primary); font-weight: 600; }
+
+/* Single sign-on (spec 016) */
+.field-hint { color: var(--c-muted); font-weight: normal; font-size: var(--t-xs, 12px); }
+.secondary-button {
+  width: 100%; padding: 12px 16px; border-radius: 10px; font-weight: 600; cursor: pointer;
+  background: transparent; color: var(--c-primary); border: 1px solid var(--c-primary);
+}
+.secondary-button:disabled { opacity: 0.6; }
+.divider { display: flex; align-items: center; gap: 12px; color: var(--c-muted); font-size: 13px; margin: 4px 0; }
+.divider::before, .divider::after { content: ""; flex: 1; border-top: 1px solid currentColor; opacity: 0.3; }
+.login-footer a { color: inherit; }
+.admin-denied { display: grid; place-items: center; gap: 16px; min-height: 60vh; text-align: center; }

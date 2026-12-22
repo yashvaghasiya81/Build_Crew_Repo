@@ -254,7 +254,7 @@ Terms used below:
 - **FR-041**: IF ingestion writes a log line or a sync report, THEN THE SYSTEM SHALL exclude document text, leave-record notes and canary tokens from it. — *Test*: `tests/security/test_ingestion_logging.py::test_logs_and_report_never_contain_document_text_or_canaries`
 - **FR-042**: THE SYSTEM SHALL deny `rag_app` and `rag_reader` any write on documents, chunks, data tables, `table_catalog` and `acl_version` after this feature's migration is applied. — *Test*: `tests/security/test_ingestion_acl.py::test_request_roles_still_cannot_write_ingested_data`
 - **FR-065**: THE SYSTEM SHALL run sync as a database role that is not a superuser, cannot bypass RLS, and cannot read user password hashes or the audit log. — *Test*: `tests/security/test_ingest_role.py::test_ingest_role_is_least_privilege`
-- **FR-066**: THE SYSTEM SHALL keep the sync role's database credentials out of the settings and imports of the request-serving API. — *Test*: `tests/security/test_ingest_credentials.py::test_api_never_holds_ingest_credentials`
+- **FR-066**: THE SYSTEM SHALL keep the sync role's database credentials out of the settings and imports of the request-serving API. (Spec 019 FR-006: the compose `worker` service is the only service that loads them.) — *Test*: `tests/security/test_ingest_credentials.py::test_api_never_holds_ingest_credentials`
 - **FR-067**: IF the generator is started while the data mode is not synthetic, or while the database holds a user other than the four synthetic users, THEN THE SYSTEM SHALL refuse to run without changing anything. — *Test*: `tests/security/test_generator_guard.py::test_generator_refuses_outside_synthetic_dev_db` (parametrised: real data mode, non-synthetic user present)
 
 **Leave records and table catalog**

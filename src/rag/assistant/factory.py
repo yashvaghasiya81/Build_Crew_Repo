@@ -27,11 +27,11 @@ from rag.shared import (
     AdkBackend,
     ModelRouter,
     Settings,
+    app_databases,
     check_model_ids,
     get_embedder,
     load_model_routes,
     load_timeouts,
-    make_engine,
     user_session,
 )
 from rag.sql import AdkQueryWriter, build_data_route
@@ -68,7 +68,8 @@ def build_chat_assistant(settings: Settings, history: ChatHistory | None = None)
 
     import redis
 
-    engine = make_engine(settings.database_url)  # the rag_app login: RLS applies
+    # The rag_app login (RLS applies); spec 020: each user's own tenant database.
+    engine = app_databases(settings.database_url, settings.tenant_db_passwords_file)
 
     def sessions(user_id: uuid.UUID) -> AbstractContextManager[Session]:
         return user_session(engine, user_id)

@@ -4,6 +4,8 @@ import uuid
 from dataclasses import dataclass
 from typing import Protocol
 
+from rag.shared import CUBEGLE_TENANT_ID
+
 
 class AuthError(Exception):
     """Any authentication failure. Callers must not reveal which check failed."""
@@ -15,8 +17,48 @@ class UserRecord:
 
     id: uuid.UUID
     email: str
-    password_hash: str
+    password_hash: str | None
     acl_version: int = 0
+    # Spec 015: the user's tenant and whether that tenant is active, from the same DB row.
+    tenant_id: uuid.UUID = CUBEGLE_TENANT_ID
+    tenant_active: bool = True
+    # Spec 017: from the same row, on every request (never from a token claim).
+    role: str = "member"
+    disabled: bool = False
+
+    @property
+    def usable(self) -> bool:
+        """May this user sign in or call anything: tenant active and user not disabled."""
+        return self.tenant_active and not self.disabled
+
+
+@dataclass(frozen=True)
+class TenantInfo:
+    """A row of `tenants` (spec 015): who the customer is, how they sign in, their widget."""
+
+    id: uuid.UUID
+    slug: str
+    name: str
+    status: str
+    oidc_issuer: str | None = None
+    widget_key: str = ""
+    allowed_origins: tuple[str, ...] = ()
+    widget_title: str = "Assistant"
+    widget_color: str = "#4f46e5"
+
+    @property
+    def active(self) -> bool:
+        return self.status == "active"
+
+
+@dataclass(frozen=True)
+class OidcIdentity:
+    """What a verified ID token proves (spec 016): the subject at the issuer and its email.
+    Nothing else from the token (groups, roles, tenant) is ever kept."""
+
+    subject: str
+    email: str | None
+    email_verified: bool
 
 
 @dataclass(frozen=True)
@@ -27,6 +69,14 @@ class User:
     email: str
     groups: frozenset[uuid.UUID]
     acl_version: int
+    # Spec 015: loaded from the user's DB row on every request, never from a token claim.
+    tenant_id: uuid.UUID = CUBEGLE_TENANT_ID
+    # Spec 017: admin | member, loaded the same way.
+    role: str = "member"
+
+    @property
+    def is_admin(self) -> bool:
+        return self.role == "admin"
 
 
 @dataclass(frozen=True)
@@ -60,7 +110,30 @@ class UserGroupStore(Protocol):
 
     def get_user(self, user_id: uuid.UUID) -> UserRecord | None: ...
 
-    def get_user_by_email(self, email: str) -> UserRecord | None: ...
+    def get_user_by_email(
+        self, email: str, tenant_id: uuid.UUID = CUBEGLE_TENANT_ID
+    ) -> UserRecord | None: ...
+
+    def tenant_id_for_slug(self, slug: str) -> uuid.UUID | None:
+        """The id of the tenant with this slug, or None (spec 015)."""
+        ...
+
+    def get_tenant_by_widget_key(self, key: str) -> TenantInfo | None:
+        """The tenant whose widget has this key (spec 018), or None."""
+        ...
+
+    def allowed_origins(self) -> frozenset[str]:
+        """Every website any active tenant allowed to embed the widget (spec 017 FR-011)."""
+        ...
+
+    def get_tenant(self, slug: str) -> TenantInfo | None: ...
+
+    def get_user_by_subject(self, tenant_id: uuid.UUID, subject: str) -> UserRecord | None: ...
+
+    def link_subject(self, user_id: uuid.UUID, subject: str) -> bool:
+        """Store the SSO subject for a user that has none yet (spec 016 FR-005). False if the
+        user already has a subject (or is gone): nothing is overwritten."""
+        ...
 
     def get_groups(self, user_id: uuid.UUID) -> frozenset[uuid.UUID]: ...
 

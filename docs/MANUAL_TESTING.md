@@ -8,7 +8,7 @@ host's running app; teammates only need a browser and Telegram.
 
 ```powershell
 docker compose up -d postgres redis pgadmin phoenix api web telegram gateway goaccess
-curl http://localhost/api/healthz         # {"status":"ok"} (through the gateway, spec 009)
+curl -k https://localhost/api/healthz     # {"status":"ok"} (through the gateway, spec 009; https since spec 016)
 ```
 
 | What | URL |
@@ -107,3 +107,88 @@ Website (`http://<host-ip>/`) and CubexHR chatbot (`http://<host-ip>:5174`, hist
 3. Search a word from an answer; **⋯** → Pin (moves to Pinned), Rename, Delete.
 4. Sign in as another user: none of the first user's chats are listed.
 5. Ask in Telegram: that chat never appears in Recent chats (Telegram has no history).
+
+## Multi-tenancy (spec 015)
+
+Two tenants share one deployment: **Cubegle** (the users above, `data/raw`) and the synthetic demo
+tenant **Acme** (`data/tenants/acme/raw`).
+
+| Acme user | Groups | Password |
+|---|---|---|
+| erin@acme.example | Support | `changeme` |
+| frank@acme.example | Engineering | `changeme` |
+| grace@acme.example | Support, Engineering | `changeme` |
+
+1. `uv run --env-file .env python scripts/gen_synthetic_data.py --force-dev`, then
+   `uv run python -m rag.ingestion sync` (Cubegle) and `uv run python -m rag.ingestion sync --tenant acme`.
+2. `uv run --env-file .env python scripts/gw_smoke.py` → every line `ok`.
+3. By hand: Erin asks "What is our leave policy?" → 18 days (Acme); asks about the sales commission plan →
+   "I couldn't find an answer…" (that document is Cubegle's). Alice still gets 20 days.
+
+## Single sign-on and HTTPS (spec 016)
+
+The gateway now serves **https://<host>/** (self-signed dev certificate: accept the browser warning once);
+http on :80 redirects there. CubexHR stays on http://<host>:5174.
+
+1. First time only: `.\scripts\make_dev_cert.ps1` (or `sh scripts/make_dev_cert.sh`), then
+   `docker compose up -d keycloak-db-init keycloak gateway api web`.
+   If your LAN IP is not 192.168.1.11, set `PUBLIC_URL=https://<your-ip>` in `.env`, add the IP to the cert
+   (`-Ip <your-ip>`) and to `redirectUris` in `keycloak/realms/*.json` (or in the Keycloak admin console).
+2. Browser: `https://<host>/` → Company `cubegle` → **Sign in with SSO** → alice@example.com / `changeme` →
+   the window closes and the chat opens. Company `acme` → erin@acme.example / `changeme`.
+3. Without a browser: `uv run python scripts/sso_smoke.py --insecure` (runs the same PKCE flow; needs
+   `PUBLIC_URL=https://localhost` for Keycloak, since the script talks to https://localhost).
+4. Password sign-in is still on (`AUTH_PASSWORD_LOGIN=true`, the default). Set it to `false` in `.env` for a
+   customer deployment; the password form then disappears.
+5. Keycloak admin console: `https://<host>/kc/admin/` (admin / `KEYCLOAK_ADMIN_PASSWORD`, default `changeme`).
+
+## Admin panel (spec 017)
+
+Seeded admins: **alice** (Cubegle) and **erin** (Acme). Everyone else is a member.
+
+1. `https://<host>/` → sign in as alice → **Admin** in the top bar (or open `https://<host>/admin`).
+2. Users: add `newbie@example.com` (they sign in with SSO once they exist in Keycloak with a verified email); disable
+   and enable someone. You can't disable yourself or remove the last admin (409 message).
+3. Groups: create a group, add dave. Documents: upload a `.md`/`.txt`/`.pdf`/`.docx` (≤ 10 MB) for that group →
+   "pending" → "processing…" → "ingested" by itself within seconds (spec 019: the `worker` compose service; the list
+   refreshes every 2 s, no Refresh click). If it stays "pending", check `docker compose ps worker` and
+   `docker compose logs worker` (look for `ingestion.worker_ready`). Dave's question
+   now cites it; delete it and it's gone. Synced documents (local, Drive) can't be deleted here.
+4. Widget: allowed websites (https, or http://localhost for testing), title, colour, and the embed snippet. A newly
+   allowed website may call the API within 60 s.
+5. Usage: questions per day for the last 30 days (counts only).
+6. As bob: the Admin button is hidden, `/admin` says it's only for admins, and every `/admin/*` call is 403.
+   As erin: only Acme people, groups and documents; a Cubegle id gives 404.
+7. Everything at once: `uv run --env-file .env python scripts/admin_smoke.py --insecure`.
+
+## Embeddable widget, backups, monitoring, legal (spec 018)
+
+1. Seed once (`uv run --env-file .env python scripts/gen_synthetic_data.py --force-dev`): it allows
+   `http://localhost:8090` for Cubegle and writes `frontend/embed-demo/index.html` with Cubegle's widget key.
+2. Open `https://localhost` once and accept the dev certificate. Then `http://localhost:8090`: a chat button at the
+   bottom right → **Sign in with SSO** → alice / `changeme` → ask "What is our leave policy?" → cited answer.
+3. `http://localhost:8091` (same page, website not allowed): no button; the browser console shows the widget was
+   refused (403), and opening the frame there is blocked by its `frame-ancestors`.
+4. Backups: `docker compose exec backup sh /backup.sh once` → a new file in `./backups`;
+   `.\scripts\restore.ps1 -Dump backups\<file> -Database restore_check` → counts equal the live ones; then
+   `docker exec build_crew-postgres-1 psql -U rag_owner -d postgres -c "DROP DATABASE restore_check"`.
+5. Health: `docker compose ps` (all healthy), `curl -k https://localhost/api/healthz/deep`. Uptime Kuma:
+   `http://127.0.0.1:3001` (create the admin account on first visit, then add monitors).
+6. Legal drafts: footer links on the sign-in page and in the widget → `/legal/*.md`.
+7. Going to a real domain: `docs/DEPLOY.md`.
+
+## A separate database per tenant (spec 020)
+
+- One Postgres server, owner `rag_owner`. `rag_assistant` is now the **directory** (companies, login and widget
+  settings, which user belongs to which company). Cubegle's data is in `rag_cubegle`, Acme's in `rag_acme`.
+- Check: `docker exec build_crew-postgres-1 psql -U rag_owner -l` lists the three databases;
+  `MIGRATION_DATABASE_URL=... uv run python -m scripts.tenant_db verify cubegle` (and `acme`) show equal row counts.
+- Sign in as alice (Cubegle) and erin (Acme): each sees only their own documents, history and tables, as before.
+- Admin: add a user, upload a file, change the widget title; all of it lands in that company's database.
+- New company: add its row to `tenants` (see spec 015), then
+  `uv run python -m scripts.tenant_db create <slug>` and `move <slug>`, restart `api` and `worker`.
+- Each company login opens only its own database: not the other company's, not `rag_assistant`, `keycloak` or
+  `postgres` ("does not have CONNECT privilege").
+- Logins `rag_app_<slug>` / `rag_ingest_<slug>` have generated passwords in the git-ignored `secrets/` folder
+  (`tenant_app.json` for the API, `tenant_ingest.json` for the worker). Keep that folder; back it up with the dumps.
+- Rollback: restore `backups/pre-isolation.dump` into `rag_assistant` (`scripts/restore.ps1 ... -Replace`), restart.
