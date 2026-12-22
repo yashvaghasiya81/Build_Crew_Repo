@@ -2,9 +2,9 @@
 from the database for this request, is admin (FR-001, FR-002); the acting tenant is that user's
 tenant from the same row, never anything in the request."""
 
-
 import uuid
 from collections.abc import Callable
+from dataclasses import asdict
 from datetime import date, datetime
 from typing import Annotated, Any, Literal
 
@@ -101,6 +101,34 @@ class UsageOut(BaseModel):
     answered: int
     no_answer: int
     refused: int
+
+
+class DashboardDayOut(BaseModel):
+    day: date
+    questions: int
+    people: int
+    answered: int
+    no_answer: int
+    refused: int
+    failed: int
+    typical_ms: int | None
+
+
+class DashboardOut(BaseModel):
+    questions: int
+    people: int
+    answered: int
+    no_answer: int
+    refused: int
+    failed: int
+    cached: int
+    documents: int
+    records: int
+    both: int
+    average_ms: int | None
+    typical_ms: int | None
+    slow_ms: int | None
+    days: list[DashboardDayOut]
 
 
 def _strs(values: Any) -> list[str]:
@@ -291,5 +319,12 @@ def build_admin_router(
             )
             for r in rows
         ]
+
+    @router.get("/dashboard")
+    def dashboard(actor: AdminActor, svc: Svc, days: int = 30) -> DashboardOut:
+        try:
+            return DashboardOut.model_validate(asdict(svc.dashboard(actor, days)))
+        except AdminError as exc:
+            raise _fail(exc) from None
 
     return router

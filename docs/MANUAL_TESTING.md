@@ -92,7 +92,7 @@ FROM rag.audit_log ORDER BY created_at DESC LIMIT 20;
   (`localhost`) and the API container publishes none, so `http://192.168.1.10:5173` and `:8000`
   no longer work from a teammate's PC.
 - A question that waits more than 120 s on the model gets "Something went wrong" (gateway timeout).
-- Too many requests from one PC in a second (more than a burst of 20) get a 503 from the gateway;
+- Too many requests from one PC in a second (more than a burst of 60) get a 503 from the gateway;
   normal use never reaches it. The per-user "Too many questions" limit is unchanged.
 - `cubegleyash@gmail.com`, `yashcubegle@gmail.com` and `noaccess@example.com` exist but do not use
   `changeme`; use the 4 users above.
@@ -201,3 +201,8 @@ Seeded admins: **alice** (Cubegle) and **erin** (Acme). Everyone else is a membe
 - New key: add `NVIDIA_NIM_API_KEY=` to `.env`, run `docker compose up -d --no-deps api`; the
   model is no longer crossed out on the page. Compare a few answers before a new model joins `sql` in `configs/models.yaml`.
 - Phoenix: each question's trace shows `model_gateway intent / sql / answer` with the chosen model and seconds waited.
+
+## Company dashboard (spec 023)
+
+- Sign in as alice (Cubegle) and as erin (Acme), open Admin → Dashboard: each sees different numbers, their own.
+- Change the period: the numbers follow. bob (a member) has no Admin page.

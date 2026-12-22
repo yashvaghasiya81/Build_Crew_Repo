@@ -345,3 +345,42 @@ def test_membership_change_bumps_acl_version(world: World, owner_engine: Engine)
             ).scalar_one()
             == 0
         )
+
+
+@pytest.mark.spec("023", "FR-002", "FR-003", "FR-004")
+def test_dashboard_counts_only_the_admins_own_company(world: World, owner_engine: Engine) -> None:
+    """Rows of another company change nothing; a member is refused; no person, question or SQL."""
+    boss, erin = world.auth(world.cubegle_admin), world.auth(world.acme_admin)
+    before = world.client.get("/admin/dashboard", headers=boss).json()
+    acme_before = world.client.get("/admin/dashboard", headers=erin).json()
+    with owner_engine.begin() as conn:
+        for outcome, ms in (("answer", 3000), ("answer", 5000), ("error", 90000)):
+            conn.execute(
+                text(
+                    "INSERT INTO audit_log (tenant_id, request_id, user_id, route, outcome, "
+                    "latency_ms, sql_text) VALUES (:t, gen_random_uuid(), :u, 'sql', :o, :ms, "
+                    "'SELECT secret_marker')"
+                ),
+                {"t": ACME, "u": world.acme_admin, "o": outcome, "ms": ms},
+            )
+    assert world.client.get("/admin/dashboard", headers=boss).json() == before
+    reply = world.client.get("/admin/dashboard", headers=erin)
+    acme = reply.json()
+    assert acme["questions"] == acme_before["questions"] + 3
+    assert acme["records"] == acme_before["records"] + 2
+    assert acme["failed"] == acme_before["failed"] + 1
+    if not acme_before["questions"]:
+        assert (acme["people"], acme["average_ms"]) == (1, 4000)  # the failed one is left out
+    for hidden in ("secret_marker", str(world.acme_admin), "@"):
+        assert hidden not in reply.text
+    member = world.auth(world.cubegle_member)
+    assert world.client.get("/admin/dashboard", headers=member).status_code == 403
+    assert world.client.get("/admin/dashboard").status_code == 401
+    with owner_engine.connect() as conn:  # the admin role still cannot read what was asked
+        for column, allowed in (("latency_ms", True), ("sql_text", False), ("chunk_ids", False)):
+            sql = text("SELECT has_column_privilege('rag_admin', 'rag.audit_log', :c, 'SELECT')")
+            assert conn.execute(sql, {"c": column}).scalar_one() is allowed
+    # A company named in the request is ignored: the company comes from the signed-in admin.
+    asked = world.client.get(f"/admin/dashboard?tenant_id={ACME}&tenant=acme", headers=boss)
+    assert asked.json() == before
+    assert world.client.get("/admin/dashboard?days=0", headers=boss).status_code == 422
