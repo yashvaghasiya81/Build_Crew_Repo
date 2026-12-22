@@ -1,12 +1,12 @@
 # Ollama demo (optional, demo only)
 
-Runs the intent, SQL and answer tasks on an Ollama container instead of Gemini + Groq, with
-Gemini as the fallback. Nothing in this folder is used unless you choose it as below.
+Runs the intent and answer tasks on an Ollama container instead of Gemini + Groq, with Gemini as
+the fallback. SQL (leave data) stays on Gemini + Groq: small models write wrong queries. Nothing in this folder is used unless you choose it as below.
 No app code, `docker-compose.yml`, `.env` or `configs/models.yaml` change.
 
 | File | What it does |
 |---|---|
-| `models.yaml` | Maps intent/sql/answer to `ollama_chat/qwen2.5:3b`, falling back to `gemini/gemini-2.5-flash`, all `data_class: synthetic_only` |
+| `models.yaml` | Maps intent/answer to `ollama_chat/qwen2.5:3b`, falling back to `gemini/gemini-2.5-flash`, and sql to Gemini + Groq; all `data_class: synthetic_only` |
 | `compose.yaml` | One PC: adds an `ollama` service (port 11434 on this PC only) and points the `api` service at it |
 | `ollama-server.yaml` | Two PCs: runs only Ollama, reachable from the Wi-Fi, for an app stack on another PC |
 
@@ -53,7 +53,7 @@ docker compose up -d --force-recreate api
 
 1. Get this folder (`git pull`). Only `models.yaml` is used there.
 2. Test: `curl.exe http://<ollama-pc-ip>:11434/api/tags` lists `qwen2.5:3b`.
-3. Add to `.env` (keep `GEMINI_API_KEY`, used as the fallback):
+3. Add to `.env` (keep `GEMINI_API_KEY` and `GROQ_API_KEY`, used for SQL and as the fallback):
    ```
    MODELS_CONFIG=configs/ollama-demo/models.yaml
    OLLAMA_API_BASE=http://<ollama-pc-ip>:11434
