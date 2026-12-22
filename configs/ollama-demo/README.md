@@ -76,6 +76,9 @@ The router gives out IPs by DHCP, so they can change after a restart: check both
   `qwen2.5:3b` 34-37 s (fits the 40 s answer timeout), `qwen2.5:7b` 78 s (does not).
   To use 7b, change the model in `models.yaml` and raise `models.timeout_seconds.answer` in
   `configs/rag_config.yaml`. A whole question must still finish within the gateway's 120 s.
+- If the Ollama PC can't be reached, the app notices within 2 seconds, uses Gemini, and tries Ollama
+  again after 30 seconds. A call that times out is cancelled, so Ollama stops working on it.
+- Gemini's free tier allows 500 requests a day. Once they are used up there is no other fallback here.
 - If Ollama is down, times out or sends a bad reply, that call goes to Gemini. If an answer came
   from Gemini, the demo wasn't fully on Ollama.
 - `OLLAMA_CONTEXT_LENGTH` is 8192, because the 4096 default could silently cut off retrieved text.
