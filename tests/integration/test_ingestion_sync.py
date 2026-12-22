@@ -230,7 +230,7 @@ def test_sync_reports_counts(
             "b.md": _text("b"),
             "c.txt": _text("c"),
             "keep.md": _text("keep"),
-            "photo.png": b"\x89PNG\r\n\x1a\n synthetic image bytes",
+            "photo.bmp": b"BM synthetic image bytes",
             "orphan.md": _text("a file nobody listed"),
         },
         _manifest(
@@ -238,13 +238,13 @@ def test_sync_reports_counts(
             _doc("b.md", groups=[u.hr_name]),
             _doc("c.txt", users=[u.bob_email]),
             _doc("keep.md", users=[u.dave_email]),
-            _doc("photo.png", users=[u.alice_email]),
+            _doc("photo.bmp", users=[u.alice_email]),
         ),
     )
 
     first = run_sync(root)
 
-    # 4 documents stored; photo.png (unsupported) and orphan.md (no entry) skipped.
+    # 4 documents stored; photo.bmp (unsupported) and orphan.md (no entry) skipped.
     assert (first.added, first.updated, first.unchanged, first.deleted, first.skipped) == (
         4,
         0,
@@ -255,7 +255,7 @@ def test_sync_reports_counts(
 
     # Second sync: a.md and b.md untouched; c.txt deleted (file and entry); keep.md loses
     # its entry (fail closed: its stored document is deleted and the file is skipped);
-    # new.md added; photo.png and orphan.md still skipped.
+    # new.md added; photo.bmp and orphan.md still skipped.
     (root / "c.txt").unlink()
     write_source(
         {"new.md": _text("new")},
@@ -263,7 +263,7 @@ def test_sync_reports_counts(
             _doc("a.md", users=[u.alice_email]),
             _doc("b.md", groups=[u.hr_name]),
             _doc("new.md", users=[u.carol_email]),
-            _doc("photo.png", users=[u.alice_email]),
+            _doc("photo.bmp", users=[u.alice_email]),
         ),
     )
 
@@ -701,10 +701,10 @@ class ReportCase:
 
 def _unsupported_type(c: Ctx) -> Path:
     return c.write_source(
-        {"ok.md": _text("ok"), "photo.png": b"\x89PNG\r\n\x1a\n synthetic image bytes"},
+        {"ok.md": _text("ok"), "photo.bmp": b"BM synthetic image bytes"},
         _manifest(
             _doc("ok.md", users=[c.users.alice_email]),
-            _doc("photo.png", users=[c.users.alice_email]),
+            _doc("photo.bmp", users=[c.users.alice_email]),
         ),
     )
 
@@ -806,7 +806,7 @@ def _failed_document_change(c: Ctx) -> Path:
 
 REPORT_CASES: list[ReportCase] = [
     ReportCase(
-        "unsupported-type", _unsupported_type, Issue("photo.png", SkipReason.UNSUPPORTED_TYPE)
+        "unsupported-type", _unsupported_type, Issue("photo.bmp", SkipReason.UNSUPPORTED_TYPE)
     ),
     ReportCase("no-text", _no_text, Issue("empty.txt", SkipReason.NO_TEXT)),
     ReportCase(

@@ -158,7 +158,7 @@ but not by the vector route.
 - **File in the folder with no manifest entry**: fail closed, nothing from it stays stored, reported (FR-028, FR-059).
 - **Manifest entry names an unknown user or group**: fail closed, no chunks for that file, reported (FR-029, FR-059).
 - **Manifest entry that allows nobody** (empty users and groups): chunks stored with empty access lists, visible to no one (FR-063).
-- **Unsupported file type** (e.g. an image): skipped, other files continue, reported (FR-014, FR-059).
+- **Unsupported file type** (e.g. a `.zip`; images are supported since spec 022): skipped, other files continue, reported (FR-014, FR-059).
 - **Corrupt or encrypted PDF**: its existing chunks are kept (FR-015); a manifest change for the same document still applies (FR-030).
 - **File with no extractable text**: no chunks (FR-020), reported (FR-059).
 - **File renamed or moved**: treated as a delete of the old file plus an add of the new one; the manifest entry must follow it, or FR-028 applies.
@@ -347,7 +347,7 @@ calls. Document text, including any injection attempt inside it, is stored only 
   the embedding model and dimension come from the existing embedding configuration. No new
   values are decided here.
 - Only the local connector is in scope; Google Drive and others come after the demo.
-- Supported document types are PDF and plain text (`.txt`, `.md`). OCR and images are out of scope.
+- Supported document types are PDF and plain text (`.txt`, `.md`). OCR and images were out of scope here; specs 008 and 022 add them.
 - Table source data loads only into tables that already exist in the schema; this feature never
   creates tables from source files.
 - Remapping an existing table source file to a different target table in the manifest is out of

@@ -94,7 +94,7 @@ Users can ask questions about Word (DOCX), PowerPoint (PPTX), Excel (XLSX) and w
 - A file's sharing changes but its content does not: the access change applies without the file being read into the index again.
 - A group in a source's sharing settings lists its members: the members are not copied; access follows only the group name matching an application group.
 - A Google Drive shortcut or OneDrive link to a file outside the configured folder is not followed.
-- A scanned PDF with a text layer and a few image pages: the text layer is used, and the images are not OCR'd unless the text layer is empty.
+- A scanned PDF with a text layer and a few image pages: the text layer is used, and since spec 022 the text of its pictures is added to it.
 
 ## Requirements *(mandatory)*
 

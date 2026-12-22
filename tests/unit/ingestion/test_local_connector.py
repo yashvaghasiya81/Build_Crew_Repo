@@ -89,10 +89,10 @@ def test_listed_paths_are_relative_posix(write_source: WriteSource) -> None:
 @pytest.mark.spec("002", "FR-011")
 def test_lists_unsupported_files_too(write_source: WriteSource) -> None:
     # Unsupported files are listed (as UNSUPPORTED) so the sync can report them as skipped.
-    root = write_source({"img/photo.png": b"\x89PNG", "doc.md": "d"}, EMPTY_MANIFEST)
+    root = write_source({"img/photo.bmp": b"BM", "doc.md": "d"}, EMPTY_MANIFEST)
     assert _connector(root).list_files() == [
         SourceFile(path="doc.md", kind=FileKind.DOCUMENT),
-        SourceFile(path="img/photo.png", kind=FileKind.UNSUPPORTED),
+        SourceFile(path="img/photo.bmp", kind=FileKind.UNSUPPORTED),
     ]
 
 
@@ -125,7 +125,9 @@ def test_directories_are_not_listed_as_files(write_source: WriteSource) -> None:
         ("a.pptx", FileKind.DOCUMENT),
         ("a.xlsx", FileKind.DOCUMENT),
         ("a.html", FileKind.DOCUMENT),
-        ("a.png", FileKind.UNSUPPORTED),
+        ("a.png", FileKind.DOCUMENT),  # spec 022 adds images
+        ("a.JPG", FileKind.DOCUMENT),
+        ("a.bmp", FileKind.UNSUPPORTED),
         ("a.yaml", FileKind.UNSUPPORTED),
         ("noextension", FileKind.UNSUPPORTED),
         ("a.md.bak", FileKind.UNSUPPORTED),

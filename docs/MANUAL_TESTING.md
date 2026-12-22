@@ -149,7 +149,7 @@ Seeded admins: **alice** (Cubegle) and **erin** (Acme). Everyone else is a membe
 1. `https://<host>/` → sign in as alice → **Admin** in the top bar (or open `https://<host>/admin`).
 2. Users: add `newbie@example.com` (they sign in with SSO once they exist in Keycloak with a verified email); disable
    and enable someone. You can't disable yourself or remove the last admin (409 message).
-3. Groups: create a group, add dave. Documents: upload a `.md`/`.txt`/`.pdf`/`.docx` (≤ 10 MB) for that group →
+3. Groups: create a group, add dave. Documents: upload a `.md`/`.txt`/`.pdf`/`.docx`/`.png`/`.jpg` (≤ 10 MB) for that group →
    "pending" → "processing…" → "ingested" by itself within seconds (spec 019: the `worker` compose service; the list
    refreshes every 2 s, no Refresh click). If it stays "pending", check `docker compose ps worker` and
    `docker compose logs worker` (look for `ingestion.worker_ready`). Dave's question
