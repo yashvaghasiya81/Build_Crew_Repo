@@ -51,7 +51,7 @@ def test_gateway_routes_and_limits() -> None:
     api = _location(NGINX_CONF, "/api/")
     assert "api:8000" in api
     assert re.search(r"rewrite\s+\^/api/\(\.\*\)\$\s+/\$1\s+break;", api)
-    assert re.search(r"limit_req\s+zone=api\s+burst=20", api)
+    assert re.search(r"limit_req\s+zone=api\s+burst=60", api)
     assert "web:5173" in _location(NGINX_CONF, "/")
     assert "telegram-webhook:8080" in _location(NGINX_CONF, "/telegram/webhook")
 

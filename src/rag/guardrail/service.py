@@ -33,6 +33,13 @@ _ASKED_SUBJECT = re.compile(
     re.IGNORECASE,
 )
 _POSSESSIVE = re.compile(r"\b(?P<who>[a-z]+)['\u2019]s\b", re.IGNORECASE)
+_WORK_WORDS = frozenset(
+    {
+        *("leave", "leaves", "balance", "record", "records", "holiday", "holidays", "vacation"),
+        *("annual", "sick", "casual", "earned", "unpaid", "paid", "maternity", "paternity"),
+        *("policy", "days", "hr", "wfh", "diwali", "holi", "christmas", "eid", "hi", "hello"),
+    }
+)
 _NOT_A_PERSON = frozenset(
     {
         "i", "we", "you", "it", "that", "this", "there",
@@ -93,7 +100,8 @@ class Guardrail:
                 if word not in _NOT_A_PERSON and word not in own:
                     return True
         return any(
-            not _is_own_name(question[f.start : f.end], own)
+            (name := _without_work_words(question[f.start : f.end]))
+            and not _is_own_name(name, own)
             and not _in_company_name(question, f, self._config.company_names)
             for f in self._scanner.scan(question, frozenset({"PERSON"}))
         )
@@ -146,6 +154,16 @@ def _name_tokens(email: str) -> frozenset[str]:
 def _is_own_name(span: str, own: frozenset[str]) -> bool:
     words = [w for w in _NAME_SPLIT.split(span.lower()) if w]
     return bool(words) and all(w in own for w in words)
+
+
+def _without_work_words(span: str) -> str:
+    """The detector also takes "Casual Leave" or a reference such as "f06e-0" for a person.
+    Only those words go: what is left of "Alice Annual Leave" is still a name."""
+    return " ".join(
+        w
+        for w in span.split()
+        if w.lower() not in _WORK_WORDS and not any(c.isdigit() for c in w)
+    )
 
 
 def _in_company_name(text: str, finding: Finding, names: Sequence[str]) -> bool:

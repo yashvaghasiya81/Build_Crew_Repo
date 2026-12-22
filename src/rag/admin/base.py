@@ -83,6 +83,38 @@ class UsageDay:
 
 
 @dataclass(frozen=True)
+class DashboardDay:
+    day: date
+    questions: int
+    people: int
+    answered: int
+    no_answer: int
+    refused: int
+    failed: int
+    typical_ms: int | None
+
+
+@dataclass(frozen=True)
+class Dashboard:
+    """One company's usage and speed (spec 023): counts and times only, never who or what."""
+
+    questions: int
+    people: int
+    answered: int
+    no_answer: int
+    refused: int
+    failed: int
+    cached: int
+    documents: int  # answered from documents
+    records: int  # from the person's own records
+    both: int
+    average_ms: int | None  # None: no answers in the period
+    typical_ms: int | None  # half were faster
+    slow_ms: int | None  # 95 of 100 were faster
+    days: tuple[DashboardDay, ...] = ()
+
+
+@dataclass(frozen=True)
 class Upload:
     filename: str
     content: bytes
@@ -110,3 +142,4 @@ class AdminStore(Protocol):
         self, actor: Actor, origins: tuple[str, ...], title: str, color: str
     ) -> WidgetSettings: ...
     def usage(self, actor: Actor, days: int) -> list[UsageDay]: ...
+    def dashboard(self, actor: Actor, days: int) -> Dashboard: ...

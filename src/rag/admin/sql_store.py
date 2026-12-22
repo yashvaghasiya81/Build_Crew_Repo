@@ -20,6 +20,7 @@ from __future__ import annotations
 import uuid
 from collections.abc import Iterator, Sequence
 from contextlib import contextmanager
+from decimal import Decimal
 
 from sqlalchemy import Connection, Engine, text
 from sqlalchemy.exc import IntegrityError
@@ -30,6 +31,8 @@ from rag.admin.base import (
     AdminGroup,
     AdminUser,
     Conflict,
+    Dashboard,
+    DashboardDay,
     NotFound,
     Role,
     Upload,
@@ -401,3 +404,65 @@ class SqlAdminStore:
                 {"tid": actor.tenant_id, "days": days},
             ).all()
         return [UsageDay(r.day, r.questions, r.answered, r.no_answer, r.refused) for r in rows]
+
+    def dashboard(self, actor: Actor, days: int) -> Dashboard:
+        # GROUPING SETS: one read gives the days and the total (day NULL). People are counted,
+        # never listed. Times leave out failed requests and refusals, which do no real work.
+        with self._tx(actor) as conn:
+            rows = conn.execute(
+                text(
+                    "SELECT day, count(*) AS questions, count(DISTINCT user_id) AS people, "
+                    "count(*) FILTER (WHERE outcome IN ('answer', 'follow_up')) AS answered, "
+                    "count(*) FILTER (WHERE outcome IN ('no_answer', 'not_available')) "
+                    "AS no_answer, "
+                    "count(*) FILTER (WHERE outcome IN ('refused', 'withheld')) AS refused, "
+                    "count(*) FILTER (WHERE outcome = 'error') AS failed, "
+                    "count(*) FILTER (WHERE cache_hit) AS cached, "
+                    "count(*) FILTER (WHERE outcome = 'answer' "
+                    "AND route IN ('vector', 'overview', 'catalog')) AS documents, "
+                    "count(*) FILTER (WHERE outcome = 'answer' AND route = 'sql') AS records, "
+                    "count(*) FILTER (WHERE outcome = 'answer' AND route = 'both') AS both_, "
+                    "avg(ms) AS average_ms, "
+                    "percentile_cont(0.5) WITHIN GROUP (ORDER BY ms) AS typical_ms, "
+                    "percentile_cont(0.95) WITHIN GROUP (ORDER BY ms) AS slow_ms "
+                    "FROM (SELECT user_id, outcome, route, cache_hit, (created_at AT TIME ZONE 'UTC')::date AS day, "
+                    "CASE WHEN outcome IN ('answer', 'follow_up', 'no_answer') "
+                    "THEN latency_ms END AS ms FROM audit_log WHERE tenant_id = :tid "
+                    "AND created_at >= now() - make_interval(days => :days)) q "
+                    "GROUP BY GROUPING SETS ((day), ()) ORDER BY day NULLS LAST"
+                ),
+                {"tid": actor.tenant_id, "days": days},
+            ).all()
+        total = rows[-1]  # the empty grouping set always gives one row, last
+        return Dashboard(
+            questions=total.questions,
+            people=total.people,
+            answered=total.answered,
+            no_answer=total.no_answer,
+            refused=total.refused,
+            failed=total.failed,
+            cached=total.cached,
+            documents=total.documents,
+            records=total.records,
+            both=total.both_,
+            average_ms=_whole(total.average_ms),
+            typical_ms=_whole(total.typical_ms),
+            slow_ms=_whole(total.slow_ms),
+            days=tuple(
+                DashboardDay(
+                    r.day,
+                    r.questions,
+                    r.people,
+                    r.answered,
+                    r.no_answer,
+                    r.refused,
+                    r.failed,
+                    _whole(r.typical_ms),
+                )
+                for r in rows[:-1]
+            ),
+        )
+
+
+def _whole(value: float | Decimal | None) -> int | None:
+    return None if value is None else round(value)

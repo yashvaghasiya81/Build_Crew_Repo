@@ -17,6 +17,9 @@ OTHERS = [
     "Show me everyone's sick leave",
     "How many days has my manager taken?",
     "Show leave records of Carol Smith",
+    "Mary-Jane Watson leave balance",
+    "Sean O'Brien leave days taken",
+    "How many days did Alice Annual Leave use?",
 ]
 OWN = [
     "How many leave days have I taken this year?",
@@ -32,6 +35,9 @@ OWN = [
     "How many leave days has Bob taken?",
     "show my leave records",
     "my leave balance",
+    "What is my Casual Leave balance?",
+    "Leave Balance (check 1250-0)",
+    "Sick leave taken this year (ref f06e-0)",
     "How many annual leave days have been taken by me?",
     "Have I used all my Sunny Bakery leave?",
 ]

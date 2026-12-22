@@ -9,7 +9,15 @@ export type AdminDocument = {
   reason: string | null; updated_at: string | null;
 };
 export type Widget = { tenant: string; widget_key: string; allowed_origins: string[]; title: string; color: string; snippet: string };
-export type UsageDay = { day: string; questions: number; answered: number; no_answer: number; refused: number };
+export type DashboardDay = {
+  day: string; questions: number; people: number; answered: number; no_answer: number; refused: number; failed: number;
+  typical_ms: number | null;
+};
+export type Dashboard = {
+  questions: number; people: number; answered: number; no_answer: number; refused: number; failed: number; cached: number;
+  documents: number; records: number; both: number;
+  average_ms: number | null; typical_ms: number | null; slow_ms: number | null; days: DashboardDay[];
+};
 
 export class AdminRefused extends Error {}
 
@@ -55,5 +63,5 @@ export const adminApi = {
   },
   widget: (t: string) => call<Widget>("GET", "/admin/widget", t),
   saveWidget: (t: string, w: { allowed_origins: string[]; title: string; color: string }) => call<Widget>("PUT", "/admin/widget", t, w),
-  usage: (t: string, days = 30) => call<UsageDay[]>("GET", `/admin/usage?days=${days}`, t),
+  dashboard: (t: string, days: number) => call<Dashboard>("GET", `/admin/dashboard?days=${days}`, t),
 };

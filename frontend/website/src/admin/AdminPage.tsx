@@ -1,19 +1,20 @@
-// Admin panel (spec 017 FR-012): Users, Groups, Documents, Widget, Usage for the admin's own
+// Admin panel (spec 017 FR-012): Users, Groups, Documents, Widget, Dashboard for the admin's own
 // company. Everything shown is rendered as text nodes. The server enforces who may do what;
 // this page only reflects it.
 import { FormEvent, ReactNode, useCallback, useEffect, useState } from "react";
 import { Unauthorized } from "../api";
 import { FolioPages, DocIcon, GroupsIcon, LogoMark, SearchIcon, SendIcon, UploadIcon, UsageIcon, UsersIcon, WidgetIcon } from "../icons";
-import { AdminDocument, AdminGroup, AdminRefused, AdminUser, UsageDay, Widget, adminApi } from "./adminApi";
+import { AdminDocument, AdminGroup, AdminRefused, AdminUser, Widget, adminApi } from "./adminApi";
+import { DashboardTab } from "./DashboardTab";
 import "./admin.css";
 
-type Tab = "users" | "groups" | "documents" | "widget" | "usage";
+type Tab = "users" | "groups" | "documents" | "widget" | "dashboard";
 const TABS: { id: Tab; label: string; about: string; icon: ReactNode }[] = [
   { id: "users", label: "Users", about: "Add people and choose who can manage the assistant.", icon: <UsersIcon /> },
   { id: "groups", label: "Groups", about: "Groups decide who can read which documents.", icon: <GroupsIcon /> },
   { id: "documents", label: "Documents", about: "Upload files and choose who can read them.", icon: <DocIcon /> },
   { id: "widget", label: "Widget", about: "Put the assistant on your own website.", icon: <WidgetIcon /> },
-  { id: "usage", label: "Usage", about: "How many questions people asked, and how often they got an answer.", icon: <UsageIcon /> },
+  { id: "dashboard", label: "Dashboard", about: "How much your company uses the assistant, and how well it answers.", icon: <UsageIcon /> },
 ];
 
 type Props = { token: string; email: string; onBack: () => void; onUnauthorized: () => void };
@@ -83,7 +84,7 @@ export function AdminPage(props: Props) {
         {tab === "groups" && <GroupsTab {...ctx} />}
         {tab === "documents" && <DocumentsTab {...ctx} />}
         {tab === "widget" && <WidgetTab {...ctx} />}
-        {tab === "usage" && <UsageTab {...ctx} />}
+        {tab === "dashboard" && <DashboardTab token={props.token} guard={guard} />}
       </main>
     </div>
   );
@@ -401,40 +402,4 @@ function PreviewLogo({ tenant, title, color }: { tenant: string; title: string; 
   const [missing, setMissing] = useState(false);
   if (missing) return <i className="widget-preview-letter" style={{ background: color }}>{title.trim().charAt(0).toUpperCase() || "C"}</i>;
   return <img src={`/embed/logos/${encodeURIComponent(tenant)}.svg`} alt="" width={26} height={26} onError={() => setMissing(true)} />;
-}
-
-function UsageTab({ token, guard }: Ctx) {
-  const [days, setDays] = useState<UsageDay[]>([]);
-  useEffect(() => { guard(async () => setDays(await adminApi.usage(token))); }, [guard, token]);
-  const total = days.reduce((n, d) => n + d.questions, 0);
-  const answered = days.reduce((n, d) => n + d.answered, 0);
-  const max = Math.max(1, ...days.map((d) => d.questions));
-  return (
-    <section>
-      <Stats items={[["Questions in the last 30 days", total], ["Answered", answered],
-                     ["Answer rate", total ? `${Math.round((answered / total) * 100)}%` : "—"]]} />
-      <p className="usage-key" aria-hidden="true"><span><i /> Answered</span><span><i className="other" /> No answer or refused</span></p>
-      <div className="admin-table-wrap"><table className="admin-table">
-        <thead><tr><th>Day</th><th>Questions</th><th /><th>Answered</th><th>No answer</th><th>Refused</th></tr></thead>
-        <tbody>
-          {days.map((d) => (
-            <tr key={d.day}>
-              <td>{d.day}</td>
-              <td>{d.questions}</td>
-              <td>
-                <span className="usage-bar" aria-hidden="true">
-                  {d.answered > 0 && <i style={{ width: `${(d.answered / max) * 100}%` }} />}
-                  {d.questions > d.answered && <i className="other" style={{ width: `${((d.questions - d.answered) / max) * 100}%` }} />}
-                </span>
-              </td>
-              <td>{d.answered}</td>
-              <td>{d.no_answer}</td>
-              <td>{d.refused}</td>
-            </tr>
-          ))}
-          {days.length === 0 && <tr><td colSpan={6} className="muted">No questions yet.</td></tr>}
-        </tbody>
-      </table></div>
-    </section>
-  );
 }

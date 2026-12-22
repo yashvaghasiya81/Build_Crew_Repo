@@ -76,7 +76,7 @@ reach the assistant only through the gateway; the host can still debug on the ol
 - **FR-001**: WHEN a request arrives at the gateway under `/api/`, THE SYSTEM SHALL forward it to the API with the `/api` prefix removed (`/api/chat` → `/chat`), and SHALL pass the `Authorization` header unchanged. — *Test*: `tests/security/test_gateway.py::test_gateway_routes_and_limits` (smoke)
 - **FR-002**: WHEN a request arrives at the gateway for any other path, THE SYSTEM SHALL forward it to the web widget. — *Test*: smoke (FR-001 test)
 - **FR-003**: WHERE the Telegram webhook service runs, THE SYSTEM SHALL forward `/telegram/webhook` to it; IF that service is down, THEN THE SYSTEM SHALL still start and serve all other routes. — *Test*: manual
-- **FR-004**: IF one client address sends more than 10 requests per second to `/api/` beyond a burst of 20, THEN THE SYSTEM SHALL reject the excess with 503; the API's per-user limit SHALL still apply. — *Test*: smoke (FR-001 test) + manual
+- **FR-004**: IF one client address sends more than 10 requests per second to `/api/` beyond a burst of 60 (behind Docker Desktop every PC on the network arrives as one address, so 20 people share it), THEN THE SYSTEM SHALL reject the excess with 503; the API's per-user limit SHALL still apply. — *Test*: smoke (FR-001 test) + manual
 - **FR-005**: IF a request body is larger than 1 MB, THEN THE SYSTEM SHALL reject it with 413. — *Test*: smoke (FR-001 test)
 - **FR-006**: WHEN the gateway waits for the API, THE SYSTEM SHALL wait up to 120 s for a response. — *Test*: manual
 - **FR-007**: THE SYSTEM SHALL hide the gateway version and SHALL add `X-Content-Type-Options: nosniff` and `X-Frame-Options: SAMEORIGIN` to responses. — *Test*: smoke (FR-001 test)

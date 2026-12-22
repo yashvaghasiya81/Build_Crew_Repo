@@ -17,6 +17,7 @@ from rag.admin.base import (
     AdminGroup,
     AdminStore,
     AdminUser,
+    Dashboard,
     Invalid,
     Role,
     Upload,
@@ -166,3 +167,9 @@ class AdminService:
         if not 1 <= days <= 90:
             raise Invalid("Days must be between 1 and 90.")
         return self._store.usage(actor, days)
+
+    def dashboard(self, actor: Actor, days: int = 30) -> Dashboard:
+        """Spec 023: the admin's own company only."""
+        if not 1 <= days <= 90:
+            raise Invalid("Days must be between 1 and 90.")
+        return self._store.dashboard(actor, days)

@@ -21,5 +21,5 @@
 
 - [X] T007 Tests that used `.png` as the unsupported example now use `.bmp`; docs and specs 002, 008, 017
 - [X] T008 Full suite with the test database (OCR smoke tests skipped: no tesseract on that PC)
-- [ ] T010 Run `tests/integration/test_image_ocr_smoke.py` where `tesseract` is installed; none may be skipped
-- [ ] T009 Live: migrate every database, rebuild, upload a certificate and ask about it
+- [X] T010 Run `tests/integration/test_image_ocr_smoke.py` where `tesseract` is installed; none may be skipped
+- [X] T009 Live: migrate every database, rebuild, upload a certificate and ask about it

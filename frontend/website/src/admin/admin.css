@@ -135,13 +135,34 @@
 .widget-preview-panel footer i { display: grid; place-items: center; width: 30px; height: 30px; border-radius: var(--r-sm); color: #ffffff; }
 .widget-preview-button { display: grid; place-items: center; width: 48px; height: 48px; border-radius: 50%; color: #ffffff; box-shadow: var(--shadow-card); }
 
-/* Usage */
+/* Dashboard (spec 023) */
+.dash h2 { margin: var(--s-6) 0 var(--s-3); font-size: var(--t-lg); }
+.dash .admin-form { margin-bottom: 0; }
+.dash-tiles { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(170px, 100%), 1fr)); gap: var(--s-3); margin: 0; }
+.dash-tiles div { padding: var(--s-4); border: 1px solid var(--c-line); border-radius: var(--r-lg); }
+.dash-tiles dt { color: var(--c-muted); font-size: var(--t-sm); }
+.dash-tiles dd { margin: var(--s-1) 0 0; font-size: 28px; font-weight: var(--w-bold); line-height: 1.2; }
+.dash-tiles dd.note { color: var(--c-muted); font-size: var(--t-xs); font-weight: var(--w-regular); }
+.dash-sources { list-style: none; display: grid; gap: var(--s-3); margin: 0; padding: 0; font-size: var(--t-sm); }
+.dash-sources li { display: grid; grid-template-columns: 210px minmax(60px, 1fr) 100px; align-items: center; gap: var(--s-3); }
+.dash-sources .num { text-align: right; font-variant-numeric: tabular-nums; }
+.dash-track { height: 12px; border-radius: 4px; background: var(--c-tint); }
+.dash-track i { display: block; height: 100%; border-radius: 4px; background: var(--c-primary); }
+.dash-days .usage-bar { width: clamp(90px, 14vw, 200px); }
+.dash-note { margin-top: var(--s-4); font-size: var(--t-xs); }
+.usage-key { margin-top: 0; }
+
 .usage-bar { display: flex; gap: 2px; width: clamp(120px, 24vw, 320px); }
 .usage-bar i { height: 12px; min-width: 3px; border-radius: 3px; background: var(--c-primary); }
 .usage-bar i.other, .usage-key i.other { background: #e0a800; }
 .usage-key { display: flex; flex-wrap: wrap; gap: var(--s-4); margin-bottom: var(--s-2); color: var(--c-muted); font-size: var(--t-xs); }
 .usage-key span { display: inline-flex; align-items: center; gap: 6px; }
 .usage-key i { width: 12px; height: 12px; border-radius: 3px; background: var(--c-primary); }
+
+@media (prefers-color-scheme: dark) {
+  .usage-bar i, .usage-key i, .dash-track i { background: #4f86ea; }
+  .usage-bar i.other, .usage-key i.other { background: #b98500; }
+}
 
 @media (max-width: 899px) {
   .admin-page { display: block; }
@@ -154,4 +175,7 @@
   .admin-widget, .admin-readers { grid-template-columns: 1fr; }
   .admin-search { margin-left: 0; }
   .admin-table { min-width: 660px; }
+  .admin-table.dash-days { min-width: 820px; }
+  .dash-sources li { grid-template-columns: 1fr auto; }
+  .dash-track { grid-row: 2; grid-column: 1 / -1; }
 }
