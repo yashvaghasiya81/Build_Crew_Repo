@@ -1,0 +1,25 @@
+# DEMO ONLY (CPU: qwen2.5:3b fits the normal timeouts; qwen2.5:7b is better but ~2x slower).
+# Intent, sql and answer run on the local Ollama container (configs/ollama-demo/compose.yaml).
+# Used only when the stack is started with that override file; otherwise configs/models.yaml
+# (Gemini + Groq) is used as usual. See README.md in this folder.
+#
+# LiteLLM sends "ollama_chat/<model>" calls to OLLAMA_API_BASE (set by the override file).
+# Fallback is Gemini (GEMINI_API_KEY in .env): used if Ollama is down, times out or replies badly.
+# data_class stays synthetic_only, so the startup check still refuses DATA_MODE=real.
+
+intent:
+  primary: { provider: ollama_chat, model: "qwen2.5:3b", data_class: synthetic_only }
+  fallback: { provider: gemini, model: gemini-2.5-flash, data_class: synthetic_only }
+
+sql:
+  primary: { provider: ollama_chat, model: "qwen2.5:3b", data_class: synthetic_only }
+  fallback: { provider: gemini, model: gemini-2.5-flash, data_class: synthetic_only }
+
+answer:
+  primary: { provider: ollama_chat, model: "qwen2.5:3b", data_class: synthetic_only }
+  fallback: { provider: gemini, model: gemini-2.5-flash, data_class: synthetic_only }
+
+# Evals only (spec 005), copied from configs/models.yaml so `evals.run --judge` keeps working.
+judge:
+  primary: { provider: groq, model: qwen/qwen3.8-27b, data_class: synthetic_only }
+  fallback: { provider: groq, model: openai/gpt-oss-20b, data_class: synthetic_only }

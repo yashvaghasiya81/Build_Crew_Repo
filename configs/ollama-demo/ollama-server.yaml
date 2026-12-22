@@ -1,0 +1,24 @@
+# DEMO ONLY: run ONLY Ollama on this PC, for an app stack running on another PC on the same Wi-Fi.
+#   docker compose -f configs/ollama-demo/ollama-server.yaml up -d
+#   docker compose -f configs/ollama-demo/ollama-server.yaml down      # stop it
+# The other PC sets OLLAMA_API_BASE=http://<this-pc-ip>:11434 (see README.md).
+#
+# Ollama has no password, and Docker Desktop's firewall rule lets the whole network in.
+# Before starting this, add the firewall block rule from README.md so only the app PC can connect.
+name: ollama-demo
+
+services:
+  ollama:
+    image: ollama/ollama
+    ports:
+      - "11434:11434"               # reachable from the network (restricted by the firewall rule)
+    environment:
+      OLLAMA_KEEP_ALIVE: 24h        # keep the model in memory between questions
+      OLLAMA_CONTEXT_LENGTH: "8192" # default 4096 can silently cut off retrieved document text
+    volumes:
+      - ollama_models:/root/.ollama
+    restart: unless-stopped
+
+volumes:
+  ollama_models:
+    name: build_crew_repo_ollama_models   # the models already pulled with compose.yaml
