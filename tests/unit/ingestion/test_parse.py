@@ -86,7 +86,7 @@ def test_pdf_without_text_gives_empty_text() -> None:
 @pytest.mark.spec("002", "FR-014")
 @pytest.mark.parametrize(
     "path",
-    ["images/logo.png", "reports/q3.docx", "archive.zip", "Makefile", "data/people.json"],
+    ["images/logo.bmp", "reports/q3.docx", "archive.zip", "Makefile", "data/people.json"],
 )
 def test_unsupported_file_is_skipped(path: str) -> None:
     # The decision is made on the file type, not on whether the bytes happen to be text.

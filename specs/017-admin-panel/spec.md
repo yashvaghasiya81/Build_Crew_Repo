@@ -94,7 +94,7 @@ how many questions were asked per day.
   *Test*: `tests/security/test_admin_security.py::test_membership_change_bumps_acl_version`
 - **FR-006**: IF an admin would disable themselves or demote or disable the tenant's last active admin, THEN THE
   SYSTEM SHALL refuse it with 409. — *Test*: smoke
-- **FR-007**: WHEN an admin uploads a document (≤ 10 MB; `.md`, `.txt`, `.pdf`, `.docx`) with chosen users and/or
+- **FR-007**: WHEN an admin uploads a document (≤ 10 MB; `.md`, `.txt`, `.pdf`, `.docx`, and since spec 022 `.png`, `.jpg`) with chosen users and/or
   groups of their tenant, THE SYSTEM SHALL ingest it for that tenant with exactly those readers; IF a chosen reader is
   not in the tenant, THEN it SHALL refuse the upload. — *Test*: smoke
 - **FR-008**: WHEN an admin deletes an uploaded document, THE SYSTEM SHALL delete it and its chunks for that tenant

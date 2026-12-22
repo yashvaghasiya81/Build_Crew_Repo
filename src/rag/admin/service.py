@@ -25,7 +25,7 @@ from rag.admin.base import (
 )
 
 MAX_UPLOAD_BYTES = 10 * 1024 * 1024
-UPLOAD_TYPES = (".md", ".txt", ".pdf", ".docx")
+UPLOAD_TYPES = (".md", ".txt", ".pdf", ".docx", ".png", ".jpg", ".jpeg")
 MAX_ORIGINS = 20
 _EMAIL = re.compile(r"^[^@\s]{1,64}@[A-Za-z0-9-]+(\.[A-Za-z0-9-]+)+$")
 _COLOR = re.compile(r"^#[0-9a-fA-F]{6}$")
@@ -75,7 +75,7 @@ def normalize_origin(value: str) -> str:
 def safe_filename(name: str) -> str:
     base = PurePosixPath(name.replace("\\", "/")).name.strip()
     if not base.lower().endswith(UPLOAD_TYPES):
-        raise Invalid("Upload a .md, .txt, .pdf or .docx file.")
+        raise Invalid("Upload a .md, .txt, .pdf, .docx, .png or .jpg file.")
     stem, dot, ext = base.rpartition(".")
     cleaned = re.sub(r"[^A-Za-z0-9 ._-]", "-", stem).strip(" .-")[:100]
     full = f"{cleaned}{dot}{ext.lower()}"

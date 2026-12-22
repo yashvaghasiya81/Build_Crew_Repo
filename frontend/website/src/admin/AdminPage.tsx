@@ -293,8 +293,8 @@ function DocumentsTab({ token, users, groups, guard }: Ctx) {
              onDragLeave={() => setOver(false)} onDrop={() => setOver(false)}>
           <UploadIcon />
           <strong>{file ? file.name : "Drop a file here, or click to choose one"}</strong>
-          <small>PDF, Word, text or Markdown</small>
-          <input type="file" accept=".md,.txt,.pdf,.docx" required onChange={(e) => setFile(e.target.files?.[0] ?? null)} aria-label="File" />
+          <small>PDF, Word, text, Markdown or an image (PNG, JPG)</small>
+          <input type="file" accept=".md,.txt,.pdf,.docx,.png,.jpg,.jpeg" required onChange={(e) => setFile(e.target.files?.[0] ?? null)} aria-label="File" />
         </div>
         <div className="admin-readers">
         <CheckList title="Groups" items={groups.map((g) => ({ id: g.id, label: g.name }))} chosen={readersG} onChange={setReadersG} />

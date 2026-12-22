@@ -204,7 +204,8 @@ Google Drive and OneDrive for Business are read-only sources, enabled per source
 Run one source with `uv run python -m rag.ingestion sync --source gdrive`, or all enabled sources
 with `uv run python -m rag.ingestion sync`. Users are matched by email and groups by exact name;
 a file shared with anyone who is not in `rag.users` or `rag.groups` is skipped and listed in the
-report. Scanned PDFs need the `tesseract` binary (the worker image installs it). Personal
+report. Scanned PDFs, images (`.png`, `.jpg`) and pictures inside PDFs need the `tesseract` binary (the
+worker image installs it). Personal
 OneDrive accounts are not supported yet.
 
 ## Known issues
