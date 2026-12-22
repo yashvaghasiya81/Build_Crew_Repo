@@ -9,6 +9,7 @@ from fastapi.testclient import TestClient
 from sqlalchemy import Engine, text
 
 from rag.access import AccessService, InMemoryRevocationStore, LocalJWTProvider, SqlUserGroupStore
+from rag.admin import Invalid, normalize_origin
 from rag.api.main import create_app
 from tests.conftest import CHAT_JWT_SECRET
 
@@ -85,3 +86,28 @@ def test_frame_only_on_allowed_sites(widget: tuple[TestClient, str, str]) -> Non
     gone = client.get("/widget/frame", params={"key": suspended})
     assert unknown.status_code == gone.status_code == 403
     assert unknown.content == gone.content
+
+
+@pytest.mark.spec("017", "FR-009")
+def test_plain_http_websites_only_on_the_local_network() -> None:
+    """Plain http can be altered on the way, so no internet website may be allowed over it."""
+    for site in (
+        "http://localhost:8101",
+        "http://192.168.1.12:8102",
+        "http://10.0.0.5",
+        "http://172.16.0.9:3000",
+        "https://www.customer.example",
+    ):
+        assert normalize_origin(site + "/") == site
+    for site in (
+        "http://www.customer.example",
+        "http://8.8.8.8",
+        "http://172.32.0.1",
+        "http://192.168.1.12.evil.example",
+        "http://192.168.1.12@evil.example",
+        "http://0.0.0.0",
+        "http://169.254.169.254",
+        "http://*",
+    ):
+        with pytest.raises(Invalid):
+            normalize_origin(site)
