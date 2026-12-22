@@ -44,6 +44,10 @@ class ChatFailed(RuntimeError):
     """An internal step failed; the API answers with the one generic error (FR-006)."""
 
 
+class ChatBusy(ChatFailed):
+    """Every free model is at its limit; the API asks the user to try again (spec 021 FR-006)."""
+
+
 class InputGuard(Protocol):
     def check_input(self, question: str) -> InputVerdict: ...
 

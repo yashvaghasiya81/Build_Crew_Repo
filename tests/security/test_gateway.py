@@ -79,7 +79,13 @@ def test_gateway_adds_no_identity_headers() -> None:
     leaves Authorization untouched; no location overrides them (an override would drop them)."""
     set_headers = re.findall(r"proxy_set_header\s+(\S+)", "\n".join(_directives(NGINX_CONF)))
     assert set_headers, "gateway sets no forwarding headers"
-    assert {h.lower() for h in set_headers} <= FORWARDING_HEADERS
+    # The one other header opens the operator's status page (spec 021 FR-008). It names no user
+    # and is set in a single place, on the port that only this PC can reach.
+    assert {h.lower() for h in set_headers} <= FORWARDING_HEADERS | {"x-ops-page"}
+    assert [h.lower() for h in set_headers].count("x-ops-page") == 1
+    assert "X-Ops-Page" in _location(NGINX_CONF, "/models/status.json")
+    assert "127.0.0.1:7880:8081" in COMPOSE["services"]["gateway"]["ports"]
+    assert NGINX_CONF.index("listen 8081") < NGINX_CONF.index("X-Ops-Page")
     assert "authorization" not in {h.lower() for h in set_headers}
     assert "proxy_hide_header" not in NGINX_CONF
     for path in ("/api/", "/", "/telegram/webhook"):

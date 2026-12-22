@@ -62,6 +62,8 @@ class GuardrailConfig:
     mask: tuple[str, ...] = ("PII", "FINANCIAL", "SECRETS")
     block: tuple[str, ...] = ("SECRETS",)
     score_threshold: float = 0.4
+    # Company names the PERSON detector takes for people ("Sunny Bakery"); never masked.
+    company_names: tuple[str, ...] = ()
 
     def entities(self, categories: tuple[str, ...]) -> frozenset[str]:
         return frozenset(e for c in categories for e in self.categories.get(c, ()))
@@ -99,4 +101,5 @@ def load_guardrail_config(path: Path) -> GuardrailConfig:
         mask=tuple(out.get("mask") or defaults.mask),
         block=tuple(out.get("block") or defaults.block),
         score_threshold=float(out.get("score_threshold", defaults.score_threshold)),
+        company_names=tuple(str(n) for n in out.get("company_names") or ()),
     )

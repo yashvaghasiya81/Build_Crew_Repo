@@ -73,7 +73,7 @@ def check_judge_config(models_yaml: Path) -> None:
         raise RuntimeError("configs/models.yaml needs both a judge and an answer task")
     if judge.primary.data_class != "synthetic_only" or judge.fallback.data_class != "synthetic_only":
         raise RuntimeError("the judge must be mapped as synthetic_only")
-    answer_ids = {answer.primary.model_id, answer.fallback.model_id}
+    answer_ids = {m.model_id for m in answer.models}
     if judge.primary.model_id in answer_ids or judge.fallback.model_id in answer_ids:
         raise RuntimeError("the judge model must differ from the answer models (FR-015)")
 

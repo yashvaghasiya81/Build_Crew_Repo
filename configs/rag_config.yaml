@@ -45,7 +45,7 @@ models:
   # seconds; too short a limit makes every question fail with "Something went wrong".
   timeout_seconds:
     intent: 20
-    answer: 40
+    answer: 30              # per model; a slower one sets its own `timeout` in models.yaml
     sql: 25                 # spec 004
 
 # Spec 004: generated SQL. The validator rejects denied functions by exact name or pattern;

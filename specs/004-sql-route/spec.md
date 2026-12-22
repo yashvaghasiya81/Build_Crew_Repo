@@ -195,6 +195,8 @@ Terms used below:
 - **FR-033**: IF both sides of a `both` question have no result, THEN THE SYSTEM SHALL return the "couldn't find" response. — *Test*: manual / smoke
 - **FR-034**: IF the data side of a `both` question has a rejected query, THEN THE SYSTEM SHALL treat that side as having no result; IF either side fails internally, THEN THE SYSTEM SHALL return the generic error. — *Test*: manual / smoke
 - **FR-035**: THE SYSTEM SHALL no longer return 003's "data questions are not available yet" message or "data part is not available yet" note (this supersedes 003 FR-015 and FR-016). — *Test*: manual / smoke
+- **FR-036**: WHEN a question asks what the user has left (left, remaining, balance), THE SYSTEM SHALL treat a `sql` label as `both`, so the allowance comes from a document the user may see and the amount taken from their records; the allowance SHALL never be written into the query. — *Test*: manual / smoke
+- **FR-037**: IF a question for the data route asks about someone else's records (another person's name, "everyone", "my manager"), THEN THE SYSTEM SHALL return the "couldn't find" response without running a query, whether or not that person exists, so the user's own rows are never shown as another person's. — *Test*: `tests/security/test_other_person.py::test_records_of_someone_else_are_not_answered_with_own_rows`
 
 **Wrong-route fallback**
 

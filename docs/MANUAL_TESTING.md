@@ -192,3 +192,12 @@ Seeded admins: **alice** (Cubegle) and **erin** (Acme). Everyone else is a membe
 - Logins `rag_app_<slug>` / `rag_ingest_<slug>` have generated passwords in the git-ignored `secrets/` folder
   (`tenant_app.json` for the API, `tenant_ingest.json` for the worker). Keep that folder; back it up with the dumps.
 - Rollback: restore `backups/pre-isolation.dump` into `rag_assistant` (`scripts/restore.ps1 ... -Replace`), restart.
+
+## Model gateway (spec 021)
+
+- Open `http://localhost:7880/models/` on this PC: every model's use this minute and today, and which one is resting.
+  From another PC, or through `/api/ops/models`, it does not open.
+- `uv run python scripts/parallel_chat_check.py --users 6` (then 10, 20): everyone gets a reply.
+- New key: add `NVIDIA_NIM_API_KEY=` to `.env`, run `docker compose up -d --no-deps api`; the
+  model is no longer crossed out on the page. Compare a few answers before a new model joins `sql` in `configs/models.yaml`.
+- Phoenix: each question's trace shows `model_gateway intent / sql / answer` with the chosen model and seconds waited.

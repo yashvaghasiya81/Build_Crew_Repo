@@ -15,6 +15,7 @@ from rag.shared.db import (
 from rag.shared.embeddings import Embedder, SentenceTransformerEmbedder, get_embedder
 from rag.shared.llm import (
     AdkBackend,
+    ModelBusy,
     ModelClient,
     ModelConfigError,
     ModelReply,
@@ -22,10 +23,13 @@ from rag.shared.llm import (
     ModelUnavailable,
     TaskRoute,
     check_model_ids,
+    is_busy,
     load_model_routes,
     load_timeouts,
+    model_time_budget,
 )
 from rag.shared.logging import configure_logging, get_logger
+from rag.shared.model_limits import GatewayConfig, LimitBook
 from rag.shared.rate_limit import RateLimitConfig, RateLimited, RateLimiter
 from rag.shared.settings import DataMode, Settings, get_settings
 from rag.shared.tenancy import CUBEGLE_SLUG, CUBEGLE_TENANT_ID, is_valid_slug
@@ -64,9 +68,12 @@ __all__ = [
     "DataOutcomeKind",
     "DataPolicyError",
     "Embedder",
+    "GatewayConfig",
     "InputVerdict",
     "IntentLabel",
     "IntentResult",
+    "LimitBook",
+    "ModelBusy",
     "ModelClient",
     "ModelConfigError",
     "ModelReply",
@@ -96,12 +103,14 @@ __all__ = [
     "get_embedder",
     "get_logger",
     "get_settings",
+    "is_busy",
     "is_private_note",
     "is_valid_slug",
     "load_model_routes",
     "load_timeouts",
     "make_engine",
     "metering",
+    "model_time_budget",
     "normalize_url",
     "readable_title",
     "record_tokens",

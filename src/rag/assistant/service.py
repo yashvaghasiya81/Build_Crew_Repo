@@ -18,7 +18,7 @@ import contextvars
 import re
 import time
 import uuid
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, field, replace
 from typing import Any
@@ -28,6 +28,7 @@ from rag.assistant import responses
 from rag.assistant.base import (
     AnswerStep,
     AuditWriter,
+    ChatBusy,
     ChatFailed,
     ChatResult,
     ConversationStore,
@@ -50,7 +51,9 @@ from rag.shared import (
     Turn,
     VisibleDocument,
     get_logger,
+    is_busy,
     is_private_note,
+    model_time_budget,
     readable_title,
     write_audit,
 )
@@ -96,6 +99,9 @@ class ChatAssistant:
         conversation: ConversationStore | None = None,
         data_route: DataStep | None = None,
         cache: SemanticCache | None = None,
+        question_seconds: float = 100.0,
+        model_status: Callable[[], dict[str, Any]] | None = None,
+        names_other_person: Callable[[str, User], bool] | None = None,
     ) -> None:
         self._input_guard = input_guard
         self._intent = intent
@@ -106,6 +112,13 @@ class ChatAssistant:
         self._conversation = conversation
         self._data_route = data_route
         self._cache: SemanticCache = cache or NullCache()
+        self._question_seconds = question_seconds
+        self._model_status = model_status
+        self._names_other_person = names_other_person
+
+    def model_status(self) -> dict[str, Any]:
+        """The model gateway's counts for the operator (spec 021 FR-008)."""
+        return self._model_status() if self._model_status is not None else {}
 
     def chat(self, user: User, question: str, session_id: uuid.UUID | None = None) -> ChatResult:
         """Answer one question for `user`. Raises `ChatFailed` (no detail) on any failure."""
@@ -114,7 +127,8 @@ class ChatAssistant:
         trace = _Trace()
         try:
             history = self._history(user, session_id)
-            result = self._run(user, question, history, trace)
+            with model_time_budget(self._question_seconds):
+                result = self._run(user, question, history, trace)
             trace.outcome = result.kind
             trace.route = result.route  # the route that produced the response
             if session_id is not None and self._conversation is not None:
@@ -123,6 +137,8 @@ class ChatAssistant:
         except Exception as exc:
             trace.outcome = "error"
             # The cause stays out of the message and the logs (it may quote document text).
+            if is_busy(exc):
+                raise ChatBusy("every model is at its limit") from exc
             raise ChatFailed("chat request failed") from exc
         finally:
             latency_ms = int((time.perf_counter() - started) * 1000)
@@ -194,6 +210,9 @@ class ChatAssistant:
         trace.intent = intent
         trace.models += intent.models
         trace.route = intent.label
+        if intent.label in ("sql", "both") and self._about_someone_else(user, question):
+            # Spec 004 FR-037: the rows would be the asking user's own, shown as another's.
+            return self._couldnt_find(intent.label)
         if intent.label == "unclear":
             follow_up = intent.follow_up or responses.DEFAULT_FOLLOW_UP
             draft = ChatResult("follow_up", follow_up, (), "unclear", follow_up=True)
@@ -207,6 +226,9 @@ class ChatAssistant:
         if intent.label == "overview":
             return self._overview(user, question, history, trace)
         return self._vector(user, question, history, trace)
+
+    def _about_someone_else(self, user: User, question: str) -> bool:
+        return self._names_other_person is not None and self._names_other_person(question, user)
 
     # --- the routes ---------------------------------------------------------------------
 
@@ -262,6 +284,8 @@ class ChatAssistant:
         if chunks:
             return self._documents_answer(user, question, chunks, history, "vector", trace)
         if self._data_route is None:  # documents-only deployment: nothing to fall back to
+            return self._couldnt_find("vector")
+        if self._about_someone_else(user, question):
             return self._couldnt_find("vector")
         # Nothing visible matched, with no error: one try on the data route (FR-040).
         trace.fallback = "vector_to_sql"

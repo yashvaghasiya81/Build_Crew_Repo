@@ -1,9 +1,9 @@
 """Model access for every LLM task (spec 003 FR-039 – FR-041; used by spec 004's SQL agent).
 
-- `configs/models.yaml` maps each task (`intent`, `answer`, `sql`) to a primary and a
-  fallback model; no model id is written in code.
-- `ModelRouter.complete(task, instruction, user_content, schema)` calls the primary and,
-  on an error, a timeout or empty output, makes the same call once with the fallback.
+- `configs/models.yaml` maps each task (`intent`, `answer`, `sql`) to an ordered list of models
+  (primary, fallback, then any further ones); no model id is written in code.
+- `ModelRouter.complete(task, instruction, user_content, schema)` is the model gateway (spec
+  021): it picks a model with room left and moves on when one fails or is at its limit.
 - `AdkBackend` runs each call as a one-shot Google ADK `LlmAgent` on a LiteLLM model, with
   a constant instruction, a JSON output schema and **no tools**: a model can only write
   text, never act, so injected text has nothing to take over (spec 003 FR-025).
@@ -19,9 +19,11 @@ import socket
 import threading
 import time
 import uuid
-from collections.abc import Callable, Mapping, Sequence
+from collections.abc import Callable, Iterator, Mapping, Sequence
 from concurrent.futures import ThreadPoolExecutor
 from concurrent.futures import TimeoutError as FutureTimeout
+from contextlib import contextmanager
+from contextvars import ContextVar
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Protocol
@@ -31,6 +33,7 @@ import yaml
 from pydantic import BaseModel, ValidationError
 
 from rag.shared.logging import get_logger
+from rag.shared.model_limits import LimitBook
 from rag.shared.usage import record_tokens
 
 _log = get_logger("rag.llm")
@@ -43,7 +46,11 @@ class ModelConfigError(RuntimeError):
 
 
 class ModelUnavailable(RuntimeError):
-    """Both the primary and the fallback model failed for one call."""
+    """No model could answer one call."""
+
+
+class ModelBusy(ModelUnavailable):
+    """Every model for the task is at its limit, and none frees up in time (spec 021 FR-006)."""
 
 
 @dataclass(frozen=True)
@@ -51,6 +58,13 @@ class TaskModel:
     provider: str
     model: str
     data_class: str = "synthetic_only"
+    tier: int = 0  # lower is tried first; models of one tier share the load
+    heavy_from_chars: int | None = None  # tried first for inputs at least this long
+    timeout: float | None = None  # overrides the task's timeout
+
+    def tier_for(self, chars: int) -> int:
+        heavy = self.heavy_from_chars is not None and chars >= self.heavy_from_chars
+        return -1 if heavy else self.tier
 
     @property
     def model_id(self) -> str:
@@ -62,6 +76,11 @@ class TaskModel:
 class TaskRoute:
     primary: TaskModel
     fallback: TaskModel
+    more: tuple[TaskModel, ...] = ()
+
+    @property
+    def models(self) -> tuple[TaskModel, ...]:
+        return (self.primary, self.fallback, *self.more)
 
 
 @dataclass(frozen=True)
@@ -70,27 +89,43 @@ class ModelReply:
     model: str  # the LiteLLM id of the model that answered
 
 
-def _task_model(raw: Any) -> TaskModel:
+def _task_model(raw: Any, tier: int = 0) -> TaskModel:
     raw = raw or {}
     return TaskModel(
         provider=str(raw.get("provider") or ""),
         model=str(raw.get("model") or ""),
         data_class=str(raw.get("data_class") or "synthetic_only"),
+        tier=tier,
+        heavy_from_chars=raw.get("heavy_from_chars"),
+        timeout=raw.get("timeout"),
     )
+
+
+def _task_route(mapping: Mapping[str, Any]) -> TaskRoute:
+    """`primary`, `fallback`, then any other key in file order (`third`, `fourth`, ...)."""
+    names = ["primary", "fallback", *(k for k in mapping if k not in ("primary", "fallback"))]
+    models: list[TaskModel] = []
+    tier = 0
+    for name in names:
+        raw = mapping.get(name) or {}
+        if models and not raw.get("share"):
+            tier += 1
+        models.append(_task_model(raw, tier))
+    return TaskRoute(models[0], models[1], tuple(models[2:]))
 
 
 def load_model_routes(path: Path) -> dict[str, TaskRoute]:
     with path.open(encoding="utf-8") as f:
         config: dict[str, Any] = yaml.safe_load(f) or {}
     return {
-        task: TaskRoute(_task_model(m.get("primary")), _task_model(m.get("fallback")))
+        task: _task_route(m)
         for task, m in config.items()
         if isinstance(m, Mapping)
     }
 
 
 def check_model_ids(tasks: Sequence[str], path: Path) -> None:
-    """Refuse to start if a task has no usable primary or fallback id (FR-041)."""
+    """Refuse to start if a task lacks a usable model id (FR-041)."""
     routes = load_model_routes(path)
     missing = []
     for task in tasks:
@@ -98,7 +133,8 @@ def check_model_ids(tasks: Sequence[str], path: Path) -> None:
         if route is None:
             missing.append(task)
             continue
-        for role, model in (("primary", route.primary), ("fallback", route.fallback)):
+        roles = ("primary", "fallback", *(f"model {n + 3}" for n in range(len(route.more))))
+        for role, model in zip(roles, route.models, strict=True):
             if model.provider.lower() in PLACEHOLDER_IDS or model.model.lower() in PLACEHOLDER_IDS:
                 missing.append(f"{task}.{role}")
     if missing:
@@ -154,18 +190,61 @@ def extract_json(text: str, schema: type[BaseModel]) -> str | None:
     return None
 
 
-# Provider errors that usually clear within seconds (e.g. Gemini "model overloaded"):
-# the same model gets one more try after a short pause before the fallback is used.
-TRANSIENT_ERRORS = frozenset(
-    {"ServiceUnavailableError", "InternalServerError", "APIConnectionError"}
-)
-TRANSIENT_RETRY_DELAY_SECONDS = 1.5
+# Which environment variable a provider needs; without it the model is skipped (spec 021 FR-002).
+PROVIDER_ENV = {
+    "gemini": "GEMINI_API_KEY",
+    "groq": "GROQ_API_KEY",
+    "mistral": "MISTRAL_API_KEY",
+    "nvidia_nim": "NVIDIA_NIM_API_KEY",
+    "anthropic": "ANTHROPIC_API_KEY",
+    "ollama": "OLLAMA_API_BASE",
+    "ollama_chat": "OLLAMA_API_BASE",
+}
+# A wrong key or a retired model name does not fix itself within a minute.
+SETUP_ERRORS = frozenset({"AuthenticationError", "PermissionDeniedError", "NotFoundError"})
+SETUP_STATUS = frozenset({401, 402, 403, 404, 410})
+SETUP_REST_SECONDS = 600.0
+# NVIDIA's models think before replying unless told not to: 7 to 15 s instead of about 1 s.
+NO_THINKING = {"chat_template_kwargs": {"enable_thinking": False}}
+SECOND_ROUND_PAUSE_SECONDS = 1.5
+_CHARS_PER_TOKEN = 3.5
+_REPLY_TOKENS = 600  # allowed for the reply when estimating a call's size
+
+_deadline: ContextVar[float | None] = ContextVar("model_deadline", default=None)
+
+
+@contextmanager
+def model_time_budget(seconds: float) -> Iterator[None]:
+    """All model calls and waits made inside share this much time (spec 021 FR-005)."""
+    reset = _deadline.set(time.monotonic() + seconds)
+    try:
+        yield
+    finally:
+        _deadline.reset(reset)
+
+
+def is_configured(model: TaskModel) -> bool:
+    env = PROVIDER_ENV.get(model.provider)
+    return env is None or bool(os.environ.get(env, "").strip())
+
+
+def is_busy(exc: BaseException | None) -> bool:
+    """True if `ModelBusy` is anywhere in the exception's causes."""
+    seen: set[int] = set()
+    while exc is not None and id(exc) not in seen:
+        if isinstance(exc, ModelBusy):
+            return True
+        seen.add(id(exc))
+        exc = exc.__cause__ or exc.__context__
+    return False
 
 
 class ModelRouter:
-    """Primary, then the fallback once on error, timeout or empty output (FR-040).
+    """The model gateway (spec 021): every model call goes through `complete`.
 
-    A transient provider error (overload, 5xx) gets one retry on the same model first.
+    It tries a task's models in order, skipping one that has no key, is at its limit or is
+    resting; models of the same tier share the load. When all are at their limit the call
+    waits for the first free slot, within the question's time budget.
     """
 
     def __init__(
@@ -174,11 +253,17 @@ class ModelRouter:
         backend: LlmBackend,
         timeouts: Mapping[str, float] | None = None,
         default_timeout: float = 8.0,
+        limits: LimitBook | None = None,
+        question_seconds: float = 100.0,
     ) -> None:
         self._routes = dict(routes)
         self._backend = backend
         self._timeouts = dict(timeouts or {})
         self._default_timeout = default_timeout
+        self._limits = limits or LimitBook()
+        self._question_seconds = question_seconds
+        self._waiting = 0
+        self._waiting_lock = threading.Lock()
 
     def complete(
         self, task: str, instruction: str, user_content: str, schema: type[BaseModel]
@@ -186,46 +271,139 @@ class ModelRouter:
         route = self._routes.get(task)
         if route is None:
             raise ModelUnavailable(f"no model route for task {task!r}")
-        timeout = float(self._timeouts.get(task, self._default_timeout))
-        unreadable: ModelReply | None = None
-        for model in (route.primary, route.fallback):
-            try:
-                text = self._call(model.model_id, instruction, user_content, schema, timeout)
-            except Exception as exc:  # noqa: BLE001 - any failure moves on to the fallback
-                # The error type only: never the prompt, the reply or a key.
-                _log.warning(
-                    "model_failed", task=task, model=model.model_id, error=type(exc).__name__
-                )
-                continue
-            if not text or not text.strip():
-                continue
-            json_text = extract_json(text, schema)
-            if json_text is not None:
-                return ModelReply(text=json_text, model=model.model_id)
-            # No object matching the schema (e.g. reasoning text only): try the fallback,
-            # but keep this reply so the caller's own "unreadable" handling still applies.
-            _log.warning("model_unparseable", task=task, model=model.model_id)
-            unreadable = unreadable or ModelReply(text=text.strip(), model=model.model_id)
-        if unreadable is not None:
-            return unreadable
-        raise ModelUnavailable(f"both models failed for task {task!r}")
+        with _span(task) as note:
+            return self._complete(task, route, instruction, user_content, schema, note)
 
-    def _call(
+    def _complete(
         self,
-        model_id: str,
+        task: str,
+        route: TaskRoute,
         instruction: str,
         user_content: str,
         schema: type[BaseModel],
-        timeout: float,
-    ) -> str:
+        note: Callable[..., None],
+    ) -> ModelReply:
+        started = time.monotonic()
+        deadline = _deadline.get() or started + self._question_seconds
+        tokens = int((len(instruction) + len(user_content)) / _CHARS_PER_TOKEN) + _REPLY_TOKENS
+        models = [m for m in route.models if is_configured(m)]
+        tiers = {m.model_id: m.tier_for(len(user_content)) for m in models}
+        by_id = {m.model_id: m for m in models}
+        left = set(by_id)
+        second_round = False
+        unreadable: ModelReply | None = None
+        waited, attempts, busy = 0.0, 0, False
+
+        while True:
+            remaining = deadline - time.monotonic()
+            candidates = [(tiers[m.model_id], m.model_id) for m in models if m.model_id in left]
+            if remaining <= 0.5:
+                break
+            if not candidates:
+                # Every model failed (not "limit reached"): one more round, then give up.
+                if second_round or unreadable is not None or not by_id:
+                    break
+                second_round, left = True, set(by_id)
+                time.sleep(min(SECOND_ROUND_PAUSE_SECONDS, remaining))
+                continue
+            model_id, wait = self._limits.acquire(candidates, tokens)
+            if model_id is None:
+                busy = True
+                if wait >= remaining:
+                    break  # nobody frees up in time: say so now rather than after the wait
+                pause = min(wait, 0.5)
+                self._pause(pause)
+                waited += pause
+                continue
+            attempts += 1
+            limit = by_id[model_id].timeout or self._timeouts.get(task, self._default_timeout)
+            try:
+                text = self._backend.call(
+                    model_id, instruction, user_content, schema, min(float(limit), remaining)
+                )
+            except Exception as exc:  # noqa: BLE001 - any failure moves on to the next model
+                self._note_failure(task, model_id, exc, left)
+                continue
+            json_text = extract_json(text, schema) if text and text.strip() else None
+            if json_text is not None:
+                self._limits.succeeded(model_id)
+                note(model=model_id, waited=waited, attempts=attempts, outcome="answered")
+                return ModelReply(text=json_text, model=model_id)
+            # No object matching the schema (e.g. reasoning text only): try the next model, but
+            # keep this reply so the caller's own "unreadable" handling still applies.
+            _log.warning("model_unparseable", task=task, model=model_id)
+            left.discard(model_id)
+            if text and text.strip():
+                unreadable = unreadable or ModelReply(text=text.strip(), model=model_id)
+
+        if unreadable is not None:
+            note(model=unreadable.model, waited=waited, attempts=attempts, outcome="unreadable")
+            return unreadable
+        note(model="", waited=waited, attempts=attempts, outcome="busy" if busy else "failed")
+        if busy:
+            raise ModelBusy(f"every model for task {task!r} is at its limit")
+        raise ModelUnavailable(f"no model could answer for task {task!r}")
+
+    def _note_failure(self, task: str, model_id: str, exc: Exception, left: set[str]) -> None:
+        kind = type(exc).__name__
+        # The error type only: never the prompt, the reply or a key.
+        _log.warning("model_failed", task=task, model=model_id, error=kind)
+        if kind == "RateLimitError":
+            self._limits.limited(model_id, str(exc))  # stays a candidate: it may free up
+            return
+        left.discard(model_id)
+        # Mistral's "You need a subscription" arrives as a plain APIError.
+        no_plan = "need a subscription" in str(exc)
+        if kind in SETUP_ERRORS or getattr(exc, "status_code", None) in SETUP_STATUS or no_plan:
+            self._limits.rest(model_id, SETUP_REST_SECONDS, "check key, plan or model name")
+        else:
+            self._limits.failed(model_id)
+
+    def _pause(self, seconds: float) -> None:
+        with self._waiting_lock:
+            self._waiting += 1
         try:
-            return self._backend.call(model_id, instruction, user_content, schema, timeout)
-        except Exception as exc:
-            if type(exc).__name__ not in TRANSIENT_ERRORS:
-                raise
-            _log.info("model_retry", model=model_id, error=type(exc).__name__)
-            time.sleep(TRANSIENT_RETRY_DELAY_SECONDS)
-            return self._backend.call(model_id, instruction, user_content, schema, timeout)
+            time.sleep(seconds)
+        finally:
+            with self._waiting_lock:
+                self._waiting -= 1
+
+    def status(self) -> dict[str, Any]:
+        """Counts for the operator's status page: no question, answer, user or key."""
+        models = {m.model_id: m for r in self._routes.values() for m in r.models}
+        used = [m.model_id for m in models.values() if is_configured(m)]
+        return {
+            "waiting": self._waiting,
+            "tasks": {
+                task: [
+                    {"model": m.model_id, "ready": is_configured(m)} for m in route.models
+                ]
+                for task, route in self._routes.items()
+            },
+            "limits": self._limits.snapshot(used),
+        }
+
+
+@contextmanager
+def _span(task: str) -> Iterator[Callable[..., None]]:
+    """One trace span and one log line per gateway decision (spec 021 FR-007); no content."""
+    try:
+        from opentelemetry import trace
+    except ImportError:
+        yield lambda **values: _log.info("model_gateway", task=task, **values)
+        return
+    with trace.get_tracer("rag.model_gateway").start_as_current_span(
+        f"model_gateway {task}", record_exception=False, set_status_on_exception=False
+    ) as span:
+        span.set_attribute("openinference.span.kind", "CHAIN")
+
+        def note(**values: Any) -> None:
+            values["waited"] = round(float(values["waited"]), 1)
+            for name, value in values.items():
+                span.set_attribute(f"gateway.{name}", value)
+            _log.info("model_gateway", task=task, **values)
+
+        yield note
 
 
 # Ollama may run on another PC that is off or has a new address. A dropped connection would
@@ -267,11 +445,17 @@ class AdkBackend:
 
     APP_NAME = "build_crew"
 
-    def __init__(self, max_workers: int = 8) -> None:
+    def __init__(self, max_workers: int = 40) -> None:
         self._pool = ThreadPoolExecutor(max_workers=max_workers, thread_name_prefix="llm")
         self._runners: dict[tuple[str, str, str], Any] = {}
         self._lock = threading.Lock()
         self._ollama = OllamaProbe()
+
+    def warm(self) -> None:
+        """Import the model client now: it takes seconds, which the first call would pay for."""
+        import google.adk.agents
+        import google.adk.models.lite_llm
+        import google.adk.runners  # noqa: F401
 
     def call(
         self,
@@ -306,7 +490,11 @@ class AdkBackend:
 
                 # Closing the request at the timeout makes Ollama stop generating, so an
                 # abandoned call does not keep its CPU busy and slow down the next one.
-                extra = {"timeout": timeout} if model_id.startswith(OLLAMA_PROVIDERS) else {}
+                extra: dict[str, Any] = {}
+                if model_id.startswith(OLLAMA_PROVIDERS):
+                    extra["timeout"] = timeout
+                elif model_id.startswith("nvidia_nim/"):
+                    extra["extra_body"] = NO_THINKING
                 agent = LlmAgent(
                     name=f"{schema.__name__.lower()}_agent",
                     # No client-side retries: a rate-limited call (429) must fail at once so the

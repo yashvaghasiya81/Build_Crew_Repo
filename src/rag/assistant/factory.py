@@ -25,6 +25,8 @@ from rag.retrieval import PgChunkSearch, RetrievalConfig, Retriever, build_reran
 from rag.routing import IntentRouter, load_confidence_threshold
 from rag.shared import (
     AdkBackend,
+    GatewayConfig,
+    LimitBook,
     ModelRouter,
     Settings,
     app_databases,
@@ -42,6 +44,8 @@ LLM_TASKS = ("intent", "answer", "sql")
 _PROVIDER_KEYS = {
     "gemini_api_key": "GEMINI_API_KEY",
     "groq_api_key": "GROQ_API_KEY",
+    "mistral_api_key": "MISTRAL_API_KEY",
+    "nvidia_nim_api_key": "NVIDIA_NIM_API_KEY",
     "anthropic_api_key": "ANTHROPIC_API_KEY",
 }
 
@@ -74,10 +78,15 @@ def build_chat_assistant(settings: Settings, history: ChatHistory | None = None)
     def sessions(user_id: uuid.UUID) -> AbstractContextManager[Session]:
         return user_session(engine, user_id)
 
+    store = redis.Redis.from_url(settings.redis_url, decode_responses=True, socket_timeout=2)
+    gateway = GatewayConfig.from_yaml(settings.model_gateway_config)
+    backend = AdkBackend()
     router = ModelRouter(
         load_model_routes(settings.models_config),
-        AdkBackend(),
+        backend,
         timeouts=load_timeouts(settings.rag_config),
+        limits=LimitBook(gateway.limits, store),
+        question_seconds=gateway.question_seconds,
     )
     retrieval_config = RetrievalConfig.from_yaml(settings.rag_config)
     guardrail = build_guardrail(settings.guardrail_config)
@@ -85,6 +94,8 @@ def build_chat_assistant(settings: Settings, history: ChatHistory | None = None)
     embedder = get_embedder()
     # Load the models now, at startup, so the first question does not pay for it.
     embedder.embed(["warm up"])
+    guardrail.warm()
+    backend.warm()
     reranker = build_reranker(settings.rag_config)
     if reranker is not None:
         reranker.warm()
@@ -111,4 +122,7 @@ def build_chat_assistant(settings: Settings, history: ChatHistory | None = None)
         conversation=conversation,
         data_route=build_data_route(engine, AdkQueryWriter(router), settings.rag_config),
         cache=build_cache(settings.rag_config, settings.redis_url, embedder),
+        question_seconds=gateway.question_seconds,
+        model_status=router.status,
+        names_other_person=guardrail.names_other_person,
     )

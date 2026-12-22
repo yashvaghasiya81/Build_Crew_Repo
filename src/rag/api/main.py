@@ -12,7 +12,7 @@ from collections.abc import AsyncIterator, Callable
 from contextlib import asynccontextmanager
 from datetime import datetime
 from pathlib import Path
-from typing import Annotated, Literal
+from typing import Annotated, Any, Literal
 
 import yaml
 from fastapi import Depends, FastAPI, Header, HTTPException, Request, Response, status
@@ -41,6 +41,7 @@ from rag.api.upload_jobs import UploadJobs
 from rag.api.widget_routes import build_widget_router
 from rag.assistant import (
     ChatAssistant,
+    ChatBusy,
     ChatFailed,
     ChatHistory,
     ChatResult,
@@ -244,6 +245,9 @@ class ChatResponse(BaseModel):
 # Fixed bodies: they never echo the input or name the failing step (FR-003, FR-006).
 _INVALID_QUESTION = HTTPException(
     status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail=responses.INVALID_QUESTION
+)
+_MODELS_BUSY = HTTPException(
+    status_code=status.HTTP_503_SERVICE_UNAVAILABLE, detail=responses.MODELS_BUSY
 )
 _GENERIC_ERROR = HTTPException(
     status_code=status.HTTP_503_SERVICE_UNAVAILABLE, detail=responses.GENERIC_ERROR
@@ -584,6 +588,8 @@ def create_app(
         with metering() as meter:
             try:
                 result = chat_assistant.chat(user, body.question, body.session_id)
+            except ChatBusy:
+                raise _MODELS_BUSY from None
             except ChatFailed:
                 raise _GENERIC_ERROR from None
             finally:
@@ -592,6 +598,15 @@ def create_app(
         if body.save_history and body.session_id is not None:
             _save(request, user, body.session_id, body.question, result)
         return ChatResponse.of(result)
+
+    @app.get("/ops/models", include_in_schema=False)
+    def model_gateway_status(request: Request) -> dict[str, Any]:
+        # The operator's status page (spec 021 FR-008): counts only. The gateway serves it on a
+        # port of this PC only and sets this header there; its public doors answer 404 for /ops/.
+        chat_assistant: ChatAssistant | None = request.app.state.assistant
+        if request.headers.get("x-ops-page") != "1" or chat_assistant is None:
+            raise HTTPException(status.HTTP_404_NOT_FOUND)
+        return chat_assistant.model_status()
 
     @app.get("/suggestions")
     def suggestions(user: CurrentUser, request: Request) -> list[str]:
