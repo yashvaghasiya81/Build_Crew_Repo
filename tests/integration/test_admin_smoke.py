@@ -1,6 +1,7 @@
 """Smoke (spec 017): an admin's flows work end to end, as rag_admin and then rag_ingest."""
 
 import uuid
+from types import SimpleNamespace
 
 import pytest
 from fastapi.testclient import TestClient
@@ -18,7 +19,9 @@ from tests.ingestion_fakes import FakeEmbedder
 
 
 @pytest.mark.spec("017", "FR-004", "FR-006", "FR-007", "FR-009", "FR-010", "FR-011")
-def test_admin_flows(owner_engine: Engine, ingest_conn: Connection) -> None:
+def test_admin_flows(
+    owner_engine: Engine, ingest_conn: Connection, monkeypatch: pytest.MonkeyPatch
+) -> None:
     tag = uuid.uuid4().hex[:8]
     with owner_engine.begin() as conn:
         admin = conn.execute(
@@ -35,6 +38,10 @@ def test_admin_flows(owner_engine: Engine, ingest_conn: Connection) -> None:
         ).scalar_one()
     provider = LocalJWTProvider(
         CHAT_JWT_SECRET, ttl_minutes=15, revocations=InMemoryRevocationStore()
+    )
+    # The widget snippet reads only the public address; CI has no `.env` to load it from.
+    monkeypatch.setattr(
+        "rag.api.main.get_settings", lambda: SimpleNamespace(public_url="https://chat.example.com")
     )
     app = create_app(
         AccessService(provider, SqlUserGroupStore(owner_engine)),
@@ -129,7 +136,8 @@ def test_admin_flows(owner_engine: Engine, ingest_conn: Connection) -> None:
         json={"allowed_origins": [site + "/"], "title": "Cubegle Assistant", "color": "#4F46E5"},
     ).json()
     assert w["allowed_origins"] == [site] and w["color"] == "#4f46e5"
-    assert w["widget_key"] in w["snippet"] and "/widget.js" in w["snippet"]
+    assert w["widget_key"] in w["snippet"]
+    assert "https://chat.example.com/widget.js" in w["snippet"]
     pre = {"Access-Control-Request-Method": "POST"}
     assert (
         c.options("/chat", headers={**pre, "Origin": site}).headers.get(
