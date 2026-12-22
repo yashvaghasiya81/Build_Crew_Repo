@@ -14,6 +14,8 @@ never in the instruction (security invariant 5).
 
 import contextvars
 import json
+import os
+import socket
 import threading
 import time
 import uuid
@@ -23,6 +25,7 @@ from concurrent.futures import TimeoutError as FutureTimeout
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Protocol
+from urllib.parse import urlsplit
 
 import yaml
 from pydantic import BaseModel, ValidationError
@@ -225,6 +228,35 @@ class ModelRouter:
             return self._backend.call(model_id, instruction, user_content, schema, timeout)
 
 
+# Ollama may run on another PC that is off or has a new address. A dropped connection would
+# otherwise use up each call's whole timeout before the fallback runs.
+OLLAMA_PROVIDERS = ("ollama_chat/", "ollama/")
+OLLAMA_CONNECT_SECONDS = 1.5
+OLLAMA_DOWN_SECONDS = 30.0
+
+
+class OllamaUnreachable(RuntimeError):
+    """The Ollama server does not accept connections; not retried, the fallback runs at once."""
+
+
+class OllamaProbe:
+    """A quick connection check before each Ollama call; "down" is remembered for 30 seconds."""
+
+    def __init__(self) -> None:
+        self._down_until = 0.0
+
+    def check(self) -> None:
+        if time.monotonic() < self._down_until:
+            raise OllamaUnreachable("Ollama was unreachable moments ago")
+        url = urlsplit(os.environ.get("OLLAMA_API_BASE") or "http://localhost:11434")
+        port = url.port or (443 if url.scheme == "https" else 80)
+        try:
+            socket.create_connection((url.hostname or "", port), OLLAMA_CONNECT_SECONDS).close()
+        except OSError as exc:
+            self._down_until = time.monotonic() + OLLAMA_DOWN_SECONDS
+            raise OllamaUnreachable("Ollama is unreachable") from exc
+
+
 class AdkBackend:
     """Runs each call as a one-shot ADK `LlmAgent` (no tools, no transfers, no memory).
 
@@ -239,6 +271,7 @@ class AdkBackend:
         self._pool = ThreadPoolExecutor(max_workers=max_workers, thread_name_prefix="llm")
         self._runners: dict[tuple[str, str, str], Any] = {}
         self._lock = threading.Lock()
+        self._ollama = OllamaProbe()
 
     def call(
         self,
@@ -248,9 +281,11 @@ class AdkBackend:
         schema: type[BaseModel],
         timeout: float,
     ) -> str:
+        if model_id.startswith(OLLAMA_PROVIDERS):
+            self._ollama.check()
         # copy_context: the worker thread sees the request's token meter (rate limit).
         future = self._pool.submit(
-            contextvars.copy_context().run, self._run, model_id, instruction, user_content, schema
+            contextvars.copy_context().run, self._run, model_id, instruction, user_content, schema, timeout
         )
         try:
             return future.result(timeout=timeout)
@@ -258,7 +293,9 @@ class AdkBackend:
             future.cancel()
             raise TimeoutError(f"{model_id} timed out after {timeout}s") from exc
 
-    def _runner(self, model_id: str, instruction: str, schema: type[BaseModel]) -> Any:
+    def _runner(
+        self, model_id: str, instruction: str, schema: type[BaseModel], timeout: float
+    ) -> Any:
         key = (model_id, instruction, schema.__qualname__)
         with self._lock:
             if key not in self._runners:
@@ -267,11 +304,14 @@ class AdkBackend:
                 from google.adk.models.lite_llm import LiteLlm
                 from google.adk.runners import InMemoryRunner
 
+                # Closing the request at the timeout makes Ollama stop generating, so an
+                # abandoned call does not keep its CPU busy and slow down the next one.
+                extra = {"timeout": timeout} if model_id.startswith(OLLAMA_PROVIDERS) else {}
                 agent = LlmAgent(
                     name=f"{schema.__name__.lower()}_agent",
                     # No client-side retries: a rate-limited call (429) must fail at once so the
                     # fallback runs, instead of waiting inside the timeout (spec 003 FR-040).
-                    model=LiteLlm(model=model_id, num_retries=0),
+                    model=LiteLlm(model=model_id, num_retries=0, **extra),
                     # A provider function, so ADK never templates `{...}` in the text.
                     instruction=_constant_instruction(instruction),
                     output_schema=schema,
@@ -284,11 +324,16 @@ class AdkBackend:
             return self._runners[key]
 
     def _run(
-        self, model_id: str, instruction: str, user_content: str, schema: type[BaseModel]
+        self,
+        model_id: str,
+        instruction: str,
+        user_content: str,
+        schema: type[BaseModel],
+        timeout: float,
     ) -> str:
         from google.genai import types
 
-        runner = self._runner(model_id, instruction, schema)
+        runner = self._runner(model_id, instruction, schema, timeout)
         user_id, session_id = "request", uuid.uuid4().hex
         runner.session_service.create_session_sync(
             app_name=self.APP_NAME, user_id=user_id, session_id=session_id

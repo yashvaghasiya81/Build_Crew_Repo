@@ -86,6 +86,10 @@ note, and nothing from IT, Sales, Finance or another user's note.
   visible documents, read in their own session; WHEN they ask for "my (private/personal/own) notes", THE SYSTEM
   SHALL answer from their own notes through the overview route (ACL + RLS). The word "private" SHALL be swapped
   for a neutral word before the injection classifier scores a question. Test: `tests/unit/assistant/test_catalog_route.py`.
+- **FR-013**: WHEN a signed-in user opens an empty chat, THE SYSTEM SHALL offer up to three example questions made
+  from the names of documents that user may see (one per area in turn, private notes left out, checked by the
+  output guardrail), so each company sees its own; IF there are none, THEN THE SYSTEM SHALL show no examples.
+  — *Test*: `tests/security/test_catalog_acl.py::test_suggestions_never_name_a_forbidden_document`
 
 ### Security Invariants Touched *(mandatory for access/, retrieval/, sql/, cache/, guardrail/)*
 
@@ -94,6 +98,7 @@ note, and nothing from IT, Sales, Finance or another user's note.
 | 3 | App-query ACL filter AND RLS on document reads | FR-002 | `test_catalog_acl.py::test_app_filter_alone_hides_forbidden_documents`, `test_catalog_acl.py::test_rls_alone_hides_forbidden_documents` |
 | 5 | Guardrail checks input for prompt injection | FR-005: only an over-flagged business word is re-scored; real injections still refused. | `test_guardrail.py::test_business_word_overflag_is_rescored_but_real_injection_is_refused` |
 | 3 | App filter AND RLS on the overview's chunk read | FR-008 | `test_catalog_acl.py::test_document_chunks_ignore_ids_the_user_may_not_see` |
+| 3 | App filter AND RLS on the documents behind the example questions | FR-013 | `test_catalog_acl.py::test_suggestions_never_name_a_forbidden_document` |
 | 6 | "No access" looks like "no data" | The list holds only visible titles; a forbidden document is simply absent (FR-002). | `test_catalog_acl.py::test_rls_alone_hides_forbidden_documents` |
 
 Invariant 2 (cache) is respected by not caching the list (FR-004); invariants 1 and 4 are unchanged.

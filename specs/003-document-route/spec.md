@@ -190,6 +190,7 @@ optional. The cache's safety rules are written now so that whenever it is switch
 - **Secret appears only in a citation excerpt**: the whole response is withheld (FR-035).
 - **Injection attempt inside the follow-up reply**: the input check runs on every message, not just the first (FR-008).
 - **Intent model times out**: fallback model; if that fails too, the generic error (FR-040, FR-006), never a guessed route.
+- **Ollama on another PC is off or unreachable**: treated as a failure of that model within 2 seconds (and remembered for 30 seconds), so the fallback answers without waiting for the full timeout (FR-040).
 - **Data question ("How many leaves did I take?")**: answered by the data route since spec 004 (004 FR-001; 003 FR-016 superseded).
 - **Session id reused by another user**: treated as a new, empty conversation for that user (FR-044).
 - **Cache on, user's group membership changes**: their `acl_version` rose (002 FR-036), so older entries are not served (FR-053).

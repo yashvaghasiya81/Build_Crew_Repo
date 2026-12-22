@@ -18,6 +18,10 @@ here.
 
 **Changed by spec 012**: the name "Cubex HR" below is now "Cubegle Assistant" (website and chat panel), with neutral wording in `brand.ts`; the widget's demo page is now the CubexHR HRMS (spec 012).
 
+**Changed 2026-12-22**: the look is now "Folio" (company documents as the visual idea), chosen by the owner
+from several mock-ups. It replaces the indigo look on the website, admin pages, chat panel, embeddable widget and
+sign-in window; FR-007, FR-012, FR-021, FR-022 and Design Direction describe it.
+
 ## User Scenarios & Testing *(mandatory)*
 
 ### User Story 1 - Sign in to the HR portal (Priority: P1)
@@ -34,7 +38,7 @@ then the right one, using only the keyboard.
 
 **Acceptance Scenarios**:
 
-1. **Given** the portal is opened on a desktop, **When** the login page shows, **Then** it shows "Cubex HR", a "Welcome back" heading, the sign-in form with visible "Work email" and "Password" labels, and the indigo panel describing the assistant with a sample answer.
+1. **Given** the portal is opened on a desktop, **When** the login page shows, **Then** it shows "Cubex HR", a "Welcome back" heading, the sign-in form with visible "Work email" and "Password" labels, and the showcase describing the assistant with sample documents and answers.
 2. **Given** the sign-in form, **When** the employee uses the password manager or pastes the password, **Then** it works.
 3. **Given** a wrong email or password, **When** they sign in, **Then** a message under the form says the email or password is wrong and to check both, the email stays filled in, and focus moves to the message.
 4. **Given** the password field, **When** they press the show/hide control, **Then** the password is shown or hidden and the control says which.
@@ -45,7 +49,7 @@ then the right one, using only the keyboard.
 ### User Story 2 - Ask HR on a chat page that feels like a real product (Priority: P1)
 
 After signing in, the employee sees an HR chat page: a top bar with the portal name, their account
-and Log out; a greeting by name with example HR questions; a readable conversation column; a
+and Log out; a greeting by name with example questions; a readable conversation column; a
 question box at the bottom. Answers show their sources on request, can be copied, and errors can be
 retried.
 
@@ -56,7 +60,7 @@ question while the API is stopped and use Retry, log out.
 
 **Acceptance Scenarios**:
 
-1. **Given** a signed-in employee with no conversation yet, **When** the chat page shows, **Then** it greets them by the name part of their email and offers three example HR questions that ask themselves when clicked.
+1. **Given** a signed-in employee with no conversation yet, **When** the chat page shows, **Then** it greets them by the name part of their email and offers up to three example questions about their own company's documents that ask themselves when clicked.
 2. **Given** a question was sent, **When** the answer is pending, **Then** a typing indicator shows in the conversation and the send control cannot be used again until it arrives.
 3. **Given** an answer with sources, **When** it shows, **Then** the sources are collapsed behind "Sources (n)", and expanding them shows each title, a "Policy document" or "Your records" tag and the excerpt.
 4. **Given** a question failed, **When** the error shows, **Then** it says what happened and offers "Try again", which asks the same question.
@@ -108,7 +112,7 @@ ask the same question: same name, colors, tags, labels and messages.
 
 **Login page (website; widget uses the same form)**
 
-- **FR-007**: WHEN the login page shows on a screen at least 900 px wide, THE SYSTEM SHALL show the portal name, a welcome heading, the sign-in form and a panel describing the assistant with a sample answer; on narrower screens it SHALL show only the name, heading and form. — *Test*: manual / smoke
+- **FR-007**: WHEN the login page shows on a screen at least 900 px wide, THE SYSTEM SHALL show the portal name, a welcome heading, the sign-in form and a showcase of sample documents whose answering line is highlighted; on narrower screens it SHALL show only the name, heading and form. — *Test*: manual / smoke
 - **FR-008**: THE SYSTEM SHALL give the email and password fields visible labels, allow paste and password-manager autofill, and offer a show/hide password control. — *Test*: manual / smoke
 - **FR-009**: IF sign-in is refused, THEN THE SYSTEM SHALL show, under the form, that the email or password is wrong, keep the email, clear the password and move focus to the message. — *Test*: manual / smoke
 - **FR-010**: IF the server can't be reached at sign-in, THEN THE SYSTEM SHALL say the assistant can't be reached and to try again shortly. — *Test*: manual / smoke
@@ -116,8 +120,8 @@ ask the same question: same name, colors, tags, labels and messages.
 
 **Chat page (website)**
 
-- **FR-012**: WHILE signed in, THE SYSTEM SHALL show a top bar with the portal name, the signed-in email and a Log out control. — *Test*: manual / smoke
-- **FR-013**: WHILE the conversation is empty, THE SYSTEM SHALL greet the employee by the name part of their email (or "Hi there") and offer three example HR questions, each asked when clicked. — *Test*: manual / smoke
+- **FR-012**: WHILE signed in, THE SYSTEM SHALL show the portal name, the signed-in email and a Log out control, in the sidebar when it is open beside the chat and in the top bar otherwise. — *Test*: manual / smoke
+- **FR-013**: WHILE the conversation is empty, THE SYSTEM SHALL greet the employee by the name part of their email (or "Hi there") and offer up to three example questions from that employee's own company documents (spec 013 FR-013), each asked when clicked. — *Test*: manual / smoke
 - **FR-014**: THE SYSTEM SHALL show the conversation in one column no wider than about 75 characters per line, with the question box fixed at the bottom of the screen. — *Test*: manual / smoke
 - **FR-015**: WHILE an answer is pending, THE SYSTEM SHALL show a typing indicator and prevent sending another question. — *Test*: manual / smoke
 - **FR-016**: WHEN an answer has sources, THE SYSTEM SHALL show them collapsed behind "Sources (n)" and, when expanded, each title, tag (FR-006) and excerpt. — *Test*: manual / smoke
@@ -125,6 +129,11 @@ ask the same question: same name, colors, tags, labels and messages.
 - **FR-018**: IF a question fails for a reason other than an ended session, THEN THE SYSTEM SHALL say what happened and offer "Try again", which asks the same question. — *Test*: manual / smoke
 - **FR-019**: WHEN the user presses Enter in the question box, THE SYSTEM SHALL send the question, and WHEN they press Shift+Enter, add a new line. — *Test*: manual / smoke
 - **FR-020**: IF the session ends (expired or invalid sign-in), THEN THE SYSTEM SHALL return to the login page, clear the conversation and say that the session ended. — *Test*: manual / smoke
+
+**Folio look (2026-12-22)**
+
+- **FR-021**: WHERE single sign-on is available, THE SYSTEM SHALL keep the email and password fields behind "Use your password instead"; where it is not, it SHALL show them at once. — *Test*: manual / smoke
+- **FR-022**: WHILE the login page shows, THE SYSTEM SHALL turn the sample documents by itself until the visitor picks a question, pause while they point at or focus it, and never turn by itself when reduced motion is on. — *Test*: manual / smoke
 
 **Kept unchanged** (spec 010): token in page memory only (FR-017), text never rendered as markup
 (FR-016), logout/401 return to login (FR-018), origin allow-list (FR-019, FR-020), widget isolation
@@ -147,42 +156,31 @@ returns and reveals nothing new.
 - **Design tokens**: the named colors, type sizes, spacing and corner radii shared by both frontends.
 - **Portal identity**: the portal name ("Cubex HR") and one-sentence description shown on login and in the top bar.
 
-### Design Direction *(approved 2026-12-18)*
+### Design Direction *("Folio", chosen by the owner 2026-12-22)*
 
-Subject: the company's HR help desk. Audience: every employee, at a desk or on a phone. Primary job:
-a trustworthy answer about a policy or their own leave, with its source, in one question. The
-owner supplied a reference image (`frontend/isp/`: a split login with the form on a white card and a
-large rounded indigo panel); its layout and palette are followed, its brand and content are not.
+Idea: the answer comes from the company's own pages. Documents move forward, the line that answers is
+highlighted in yellow, and sources use the same yellow. Light, calm and professional.
 
-- **Name**: "Cubex HR" (login page, top bar, widget header; changeable in one place).
-- **Palette** (from the reference): Indigo `#3B3BE6` (primary: buttons, links, focus, the login
-  panel, the employee's own questions), Ink `#16171D` (text), White `#FFFFFF` (card and input
-  surfaces), Cloud `#F1F2F6` (page background), Line `#D9DBE3` (dividers), Field `#8A8FA0`
-  (input outlines), Slate `#5F6370` (secondary text), Indigo tint `#ECECFD` (question bubbles,
-  hover), Green `#1E7A4C` ("Your records" tag, "Copied"), Red `#B42318` (errors).
-  Dark mode: background `#111218`, surface `#1B1C24`, text `#ECEDF3`, secondary `#A4A8B6`,
-  primary `#9EA0FF`. All pairs measured at WCAG AA or better (lowest text pair 5.3:1).
-- **Type**: one clean geometric sans for everything, as in the reference (Inter on the website,
-  bundled with the site; no third-party font service; the widget uses the device's system sans at
-  the same sizes to stay small). Scale 13 / 15 / 16 / 20 / 28 / 40 px; body line-height 1.55;
-  headings weight 650, body 400, labels 500; sentence case.
-- **Login layout** (from the reference): a white card on a Cloud background. Left half: Cubex HR
-  logo mark and name top-left; centered "Welcome back" heading and "Sign in with your work email to
-  ask HR." subtitle; labeled Work email and Password fields with an eye show/hide control;
-  full-width indigo "Sign in" button; footer "© 2026 Cubex HR". Right half: a large rounded indigo
-  panel with the headline "Answers to your HR questions, with the policy behind them.", one line of
-  supporting text, and a preview of a sample answer (question, answer, "Policy document" source tag)
-  in place of the reference's dashboard. Below 900 px wide the panel is hidden and the form fills
-  the card; on phones the card fills the screen.
-- **Left out from the reference on purpose**: "Remember me" (the sign-in must not survive a reload,
-  spec 010 FR-017), "Forgot password", "Register" and Google/Apple sign-in (no such flows exist;
-  accounts come from HR). They can be added when the API supports them.
-- **Chat page**: the same white-on-Cloud surfaces: a white top bar (logo mark, "Cubex HR", the
-  signed-in email with an initial avatar, "Log out"); one left-aligned column of about 720 px;
-  answers as white rounded cards, the employee's questions as indigo-tint bubbles on the right;
-  the question box docked at the bottom in a white rounded field with an indigo send button.
-- **Motion**: only in response to the user (panel open, sources expand, typing dots); none when
-  reduced motion is on.
+- **Palette**: Blue `#1F55C4` (buttons, links, focus), Ink `#10264A`, White surfaces, Mist `#F5F8FD`
+  (sidebars), Stage `#E6EEFA` (login showcase), Line `#D3DEEC`, Field `#7387A5`, Slate `#4D607E`
+  (secondary text), Blue tint `#DBE7FB` (questions, selection, chips), Highlighter `#FFDF70`, Source
+  `#FFF7DC`, Green `#126B50`, Red `#B42318`. Dark mode: page `#0D1A30`, surface `#13213A`, text
+  `#E9EFFA`, primary `#8FB4FF`. Values live in `tokens.css`.
+- **Type**: Schibsted Grotesk, bundled with the website (no third-party font service); the widget uses
+  the device's system sans. Sentence case.
+- **Login**: showcase on the left (three pages in depth, highlighted line, answer card, three example
+  questions), form on the right. Below 900 px only the form.
+- **Chat**: sidebar with name, chats and account; answers as plain text beside the logo mark, questions
+  as blue-tint bubbles, sources as yellow cards; example questions as pills.
+- **Admin** (spec 017): side navigation, a heading with one line of explanation per section, key figures,
+  people search, group cards, a drop zone for uploads, a live widget preview, usage bars.
+- **Mark**: three small pages taking turns, on empty screens, admin headings and while an answer is found.
+- **Embeddable widget and sign-in window**: same colours; each company's own widget title and colour stay.
+  Keycloak's sign-in pages (spec 016) use the `folio` theme (`keycloak/themes/folio`): each company's own logo
+  (a neutral one if it has none) and name with sample pages on top, the form as a white sheet below; styles and wording only, Keycloak's templates unchanged.
+- **Motion**: transform and opacity only; larger on login, small in chat, all off with reduced motion.
+- **Left out on purpose**: "Remember me", "Forgot password", "Register" (no such flows; the sign-in must
+  not survive a reload, spec 010 FR-017).
 - **Words**: plain verbs, sentence case. "Sign in", "Log out", "New chat", "Sources (n)", "Copy" →
   "Copied", "Try again". Errors say what happened and what to do, without apologizing.
 

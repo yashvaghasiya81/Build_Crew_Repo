@@ -166,7 +166,7 @@ Seeded admins: **alice** (Cubegle) and **erin** (Acme). Everyone else is a membe
 1. Seed once (`uv run --env-file .env python scripts/gen_synthetic_data.py --force-dev`): it allows
    `http://localhost:8090` for Cubegle and writes `frontend/embed-demo/index.html` with Cubegle's widget key.
 2. Open `https://localhost` once and accept the dev certificate. Then `http://localhost:8090`: a chat button at the
-   bottom right → **Sign in with SSO** → alice / `changeme` → ask "What is our leave policy?" → cited answer.
+   bottom right → **Sign in** → alice / `changeme` → ask "What is our leave policy?" → cited answer.
 3. `http://localhost:8091` (same page, website not allowed): no button; the browser console shows the widget was
    refused (403), and opening the frame there is blocked by its `frame-ancestors`.
 4. Backups: `docker compose exec backup sh /backup.sh once` → a new file in `./backups`;

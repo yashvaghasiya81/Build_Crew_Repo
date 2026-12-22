@@ -10,18 +10,25 @@
 // - Chat history (spec 014): the header's history button swaps the chat for the "Recent chats"
 //   list; opening a chat there loads it back into the panel. The current chat stays mounted
 //   (hidden) while the list is shown, so going back keeps it as it was.
+// - Frame mode (spec 018, frame.tsx): the panel is alone in an iframe on a customer website. It is
+//   always open, signs in with SSO, and the page (widget.js) owns the chat button and closing.
 
-import { FormEvent, KeyboardEvent, useEffect, useRef, useState, useSyncExternalStore } from "react";
+import { FormEvent, KeyboardEvent, ReactNode, useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { LoginRefused, Unauthorized, login, logout } from "./api";
 import { TEXT } from "./brand";
 import { ChatView, Message, toMessages } from "./Chat";
 import { ChatHistory, HistoryIcon } from "./ChatHistory";
 import { getConversation, newChatId } from "./history";
 import { hostSession } from "./hostSession";
+import { SsoSignIn } from "./SsoSignIn";
 import { ChatIcon, CloseIcon, EyeIcon, LogoMark, LogoutIcon, PlusIcon } from "./icons";
 
-export default function App({ title, hostMode = false }: { title: string; hostMode?: boolean }) {
-  const [open, setOpen] = useState(false);
+export type FrameMode = { tenant: string; logo: ReactNode; onClose: () => void };
+
+export default function App({ title, hostMode = false, frame }: {
+  title: string; hostMode?: boolean; frame?: FrameMode;
+}) {
+  const [open, setOpen] = useState(frame !== undefined);
   const [ownToken, setToken] = useState<string | null>(null);
   const [ownEmail, setEmail] = useState("");
   const host = useSyncExternalStore(hostSession.subscribe, hostSession.get);
@@ -92,6 +99,7 @@ export default function App({ title, hostMode = false }: { title: string; hostMo
   };
 
   const close = () => {
+    if (frame) return frame.onClose();
     setOpen(false);
     launcher.current?.focus();
   };
@@ -123,7 +131,7 @@ export default function App({ title, hostMode = false }: { title: string; hostMo
         onKeyDown={onKeyDown}
       >
         <header className="bc-header">
-          <LogoMark size={30} />
+          {frame ? frame.logo : <LogoMark size={30} />}
           <div className="bc-header-text">
             <h1>{title}</h1>
             {token && <span className="bc-who">{email}</span>}
@@ -174,13 +182,22 @@ export default function App({ title, hostMode = false }: { title: string; hostMo
               </div>
             )}
           </>
+        ) : frame ? (
+          <SsoSignIn tenant={frame.tenant} title={title} notice={notice}
+                     onLogin={(t, e) => { setNotice(null); setToken(t); setEmail(e); }} />
         ) : (
           <LoginForm notice={notice}
                      onLogin={(t, e) => { setNotice(null); setToken(t); setEmail(e); }} />
         )}
+        {frame && (
+          <p className="fr-legal">
+            <a href="/legal/terms-of-service.md" target="_blank" rel="noopener">Terms</a> ·{" "}
+            <a href="/legal/privacy-policy.md" target="_blank" rel="noopener">Privacy</a>
+          </p>
+        )}
       </div>
 
-      <button
+      {!frame && <button
         ref={launcher}
         type="button"
         className={`bc-launcher${open ? " bc-launcher-open" : ""}`}
@@ -189,7 +206,7 @@ export default function App({ title, hostMode = false }: { title: string; hostMo
         onClick={() => (open ? close() : setOpen(true))}
       >
         {open ? <CloseIcon /> : <ChatIcon />}
-      </button>
+      </button>}
     </>
   );
 }

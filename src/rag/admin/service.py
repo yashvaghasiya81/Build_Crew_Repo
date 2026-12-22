@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import re
 import uuid
+from ipaddress import AddressValueError, IPv4Address, IPv4Network
 from pathlib import PurePosixPath
 from urllib.parse import urlsplit
 
@@ -30,17 +31,30 @@ _EMAIL = re.compile(r"^[^@\s]{1,64}@[A-Za-z0-9-]+(\.[A-Za-z0-9-]+)+$")
 _COLOR = re.compile(r"^#[0-9a-fA-F]{6}$")
 _FILENAME = re.compile(r"^[A-Za-z0-9][A-Za-z0-9 ._-]{0,120}$")
 _DEV_HOSTS = ("localhost", "127.0.0.1")
+# Home and office networks (RFC 1918): never reachable from the internet.
+_PRIVATE_NETWORKS = tuple(IPv4Network(n) for n in ("10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16"))
+
+
+def _is_local_host(host: str) -> bool:
+    """This machine or an address on the local network, written as a plain IPv4 address."""
+    if host in _DEV_HOSTS:
+        return True
+    try:
+        address = IPv4Address(host)
+    except AddressValueError:
+        return False
+    return any(address in network for network in _PRIVATE_NETWORKS)
 
 
 def normalize_origin(value: str) -> str:
-    """`https://host[:port]`, or `http://localhost[:port]` for development; nothing else."""
+    """`https://host[:port]`, or `http://` for localhost and local network addresses (testing)."""
     try:
         parts = urlsplit(value.strip())
         port = parts.port
     except ValueError:
         raise Invalid(f"Not a website address: {value[:80]}") from None
     host = (parts.hostname or "").lower()
-    ok_scheme = parts.scheme == "https" or (parts.scheme == "http" and host in _DEV_HOSTS)
+    ok_scheme = parts.scheme == "https" or (parts.scheme == "http" and _is_local_host(host))
     if (
         not ok_scheme
         or not host
@@ -51,7 +65,10 @@ def normalize_origin(value: str) -> str:
         or parts.fragment
         or "*" in value
     ):
-        raise Invalid(f"Use https://your-site.com (or http://localhost for testing): {value[:80]}")
+        raise Invalid(
+            "Use https://your-site.com (http:// works only for testing, with localhost or a local "
+            f"address like 192.168.1.12): {value[:80]}"
+        )
     return f"{parts.scheme}://{host}" + (f":{port}" if port else "")
 
 

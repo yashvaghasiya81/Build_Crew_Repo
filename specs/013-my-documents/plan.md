@@ -45,6 +45,8 @@ No new table. Migration `0006` widens `audit_log_intent_check` to allow `catalog
 
 - `PgChunkSearch.documents(session, user) -> list[VisibleDocument]`, `Retriever.list_documents(user)`.
 - `/chat` may return `route: "catalog"`, `kind: "answer"`, no citations.
+- `GET /suggestions` (signed in) -> `list[str]`, 0 to 3 example questions (FR-013), written in code by
+  `ChatAssistant.suggestions(user)`; no model call, not cached.
 
 ## How to verify
 

@@ -4,10 +4,10 @@
 // markdown, so markup in a document shows as text and never runs (005 FR-016).
 
 import { FormEvent, KeyboardEvent, useEffect, useRef, useState } from "react";
-import { ChatResponse, Citation, Unauthorized, chat } from "./api";
-import { EXAMPLE_QUESTIONS, TEXT, greeting, sourceLabel } from "./brand";
+import { ChatResponse, Citation, Unauthorized, chat, suggestions } from "./api";
+import { TEXT, greeting, sourceLabel } from "./brand";
 import { SavedTurn, turnResponse } from "./history";
-import { CopyIcon, SendIcon } from "./icons";
+import { CopyIcon, FolioPages, SendIcon } from "./icons";
 
 export type Message =
   | { id: number; role: "user"; text: string }
@@ -41,9 +41,22 @@ export function ChatView(props: {
   const [messages, setMessages] = useState<Message[]>(props.initial);
   const [question, setQuestion] = useState("");
   const [busy, setBusy] = useState(false);
+  const [examples, setExamples] = useState<string[]>([]);
   const nextId = useRef(props.initial.length + 1);
   const bottom = useRef<HTMLDivElement>(null);
   const input = useRef<HTMLTextAreaElement>(null);
+
+  // Example questions for a new, empty chat; a click asks them.
+  useEffect(() => {
+    if (props.initial.length > 0) return;
+    let live = true;
+    suggestions(props.token).then(
+      (list) => { if (live) setExamples(list); },
+      () => { if (live) props.onUnauthorized(); },
+    );
+    return () => { live = false; };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [props.token]);
 
   // Braces matter: newer browsers return a Promise from scrollIntoView, and React would
   // call a returned value as the effect's cleanup ("destroy is not a function").
@@ -56,7 +69,7 @@ export function ChatView(props: {
     const el = input.current;
     if (!el) return;
     el.style.height = "auto";
-    el.style.height = `${el.scrollHeight}px`;
+    if (el.scrollHeight) el.style.height = `${el.scrollHeight}px`; // 0 while the panel is closed
   }, [question]);
 
   const add = (m: NewMessage) => {
@@ -116,10 +129,11 @@ export function ChatView(props: {
       <section className="bc-messages" aria-live="polite">
         {messages.length === 0 && (
           <div className="bc-empty">
+            <FolioPages size={84} />
             <h2>{greeting(props.email)}</h2>
             <p>{TEXT.emptyIntro}</p>
             <div className="bc-examples">
-              {EXAMPLE_QUESTIONS.map((q) => (
+              {examples.map((q) => (
                 <button key={q} type="button" className="bc-chip" onClick={() => void ask(q)}>
                   {q}
                 </button>
@@ -131,8 +145,8 @@ export function ChatView(props: {
           <MessageView key={m.id} message={m} onRetry={busy ? undefined : retry} />
         ))}
         {busy && (
-          <div className="bc-bubble bc-assistant bc-typing" role="status" aria-label={TEXT.typing}>
-            <span /><span /><span />
+          <div className="folio-finding" role="status" aria-label={TEXT.typing}>
+            <FolioPages size={44} busy /> <span aria-hidden="true">{TEXT.finding}</span>
           </div>
         )}
         <div ref={bottom} />

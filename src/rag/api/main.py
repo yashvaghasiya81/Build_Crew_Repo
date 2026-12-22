@@ -593,6 +593,17 @@ def create_app(
             _save(request, user, body.session_id, body.question, result)
         return ChatResponse.of(result)
 
+    @app.get("/suggestions")
+    def suggestions(user: CurrentUser, request: Request) -> list[str]:
+        # Example questions from the documents this user may see (spec 013 FR-013).
+        chat_assistant: ChatAssistant | None = request.app.state.assistant
+        if chat_assistant is None:
+            raise _GENERIC_ERROR
+        try:
+            return chat_assistant.suggestions(user)
+        except ChatFailed:
+            raise _GENERIC_ERROR from None
+
     # --- Saved chat history (spec 014). The owner is always the token's user (FR-005). ---
 
     @app.get("/conversations")

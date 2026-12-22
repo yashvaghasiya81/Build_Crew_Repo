@@ -1,0 +1,31 @@
+/* The Folio mark (spec 011): three document pages taking turns at the front. Shown while an answer
+   is being found and on empty screens. This file is IDENTICAL in frontend/website/src and
+   frontend/widget/src: edit both together. */
+
+.folio-pages { position: relative; display: block; flex: none; width: var(--size, 44px); height: var(--size, 44px); }
+.folio-pages i {
+  position: absolute; left: 28%; top: 18%; width: 44%; height: 60%;
+  border: max(1.5px, calc(var(--size, 44px) * 0.028)) solid var(--c-primary);
+  border-radius: calc(var(--size, 44px) * 0.05);
+  background: linear-gradient(var(--c-mark), var(--c-mark)) 50% 48% / 62% 13% no-repeat var(--c-surface);
+  animation: folio-deal 3.9s cubic-bezier(0.5, 0, 0.2, 1) infinite;
+}
+.folio-pages i:nth-child(2) { animation-delay: -1.3s; }
+.folio-pages i:nth-child(3) { animation-delay: -2.6s; }
+.folio-busy i { animation-duration: 1.8s; }
+.folio-busy i:nth-child(2) { animation-delay: -0.6s; }
+.folio-busy i:nth-child(3) { animation-delay: -1.2s; }
+@keyframes folio-deal {
+  0%, 20% { transform: none; z-index: 3; }
+  33%, 53% { transform: translateX(-52%) scale(0.78); z-index: 1; }
+  66%, 86% { transform: translateX(52%) scale(0.78); z-index: 1; }
+  100% { transform: none; z-index: 3; }
+}
+.folio-finding { display: flex; align-items: center; gap: 12px; min-height: 52px; color: var(--c-muted); }
+
+@media (prefers-reduced-motion: reduce) {
+  .folio-pages i { animation: none; }
+  .folio-pages i:nth-child(1) { z-index: 3; }
+  .folio-pages i:nth-child(2) { transform: translateX(-52%) scale(0.78); }
+  .folio-pages i:nth-child(3) { transform: translateX(52%) scale(0.78); }
+}

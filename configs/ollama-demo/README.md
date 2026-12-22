@@ -1,12 +1,12 @@
 # Ollama demo (optional, demo only)
 
-Runs the intent, SQL and answer tasks on an Ollama container instead of Gemini + Groq, with
-Gemini as the fallback. Nothing in this folder is used unless you choose it as below.
+Runs the intent and answer tasks on an Ollama container instead of Gemini + Groq, with Gemini as
+the fallback. SQL (leave data) stays on Gemini + Groq: small models write wrong queries. Nothing in this folder is used unless you choose it as below.
 No app code, `docker-compose.yml`, `.env` or `configs/models.yaml` change.
 
 | File | What it does |
 |---|---|
-| `models.yaml` | Maps intent/sql/answer to `ollama_chat/qwen2.5:3b`, falling back to `gemini/gemini-2.5-flash`, all `data_class: synthetic_only` |
+| `models.yaml` | Maps intent/answer to `ollama_chat/qwen2.5:3b`, falling back to `gemini/gemini-2.5-flash`, and sql to Gemini + Groq; all `data_class: synthetic_only` |
 | `compose.yaml` | One PC: adds an `ollama` service (port 11434 on this PC only) and points the `api` service at it |
 | `ollama-server.yaml` | Two PCs: runs only Ollama, reachable from the Wi-Fi, for an app stack on another PC |
 
@@ -53,7 +53,7 @@ docker compose up -d --force-recreate api
 
 1. Get this folder (`git pull`). Only `models.yaml` is used there.
 2. Test: `curl.exe http://<ollama-pc-ip>:11434/api/tags` lists `qwen2.5:3b`.
-3. Add to `.env` (keep `GEMINI_API_KEY`, used as the fallback):
+3. Add to `.env` (keep `GEMINI_API_KEY` and `GROQ_API_KEY`, used for SQL and as the fallback):
    ```
    MODELS_CONFIG=configs/ollama-demo/models.yaml
    OLLAMA_API_BASE=http://<ollama-pc-ip>:11434
@@ -76,6 +76,9 @@ The router gives out IPs by DHCP, so they can change after a restart: check both
   `qwen2.5:3b` 34-37 s (fits the 40 s answer timeout), `qwen2.5:7b` 78 s (does not).
   To use 7b, change the model in `models.yaml` and raise `models.timeout_seconds.answer` in
   `configs/rag_config.yaml`. A whole question must still finish within the gateway's 120 s.
+- If the Ollama PC can't be reached, the app notices within 2 seconds, uses Gemini, and tries Ollama
+  again after 30 seconds. A call that times out is cancelled, so Ollama stops working on it.
+- Gemini's free tier allows 500 requests a day. Once they are used up there is no other fallback here.
 - If Ollama is down, times out or sends a bad reply, that call goes to Gemini. If an answer came
   from Gemini, the demo wasn't fully on Ollama.
 - `OLLAMA_CONTEXT_LENGTH` is 8192, because the 4096 default could silently cut off retrieved text.

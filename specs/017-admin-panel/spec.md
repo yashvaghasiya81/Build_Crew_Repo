@@ -102,8 +102,9 @@ how many questions were asked per day.
   managed at its source). —
   *Test*: `tests/security/test_admin_security.py::test_acme_admin_cannot_touch_cubegle`
 - **FR-009**: THE SYSTEM SHALL let an admin read and change their tenant's allowed websites (https origins, or
-  http://localhost for development), widget title and colour, and SHALL show the widget key and embed snippet. —
-  *Test*: smoke
+  http:// for localhost and private network addresses (RFC 1918) for testing), widget title and colour, and SHALL
+  show the widget key and embed snippet. — *Test*:
+  `tests/security/test_widget_security.py::test_plain_http_websites_only_on_the_local_network`
 - **FR-010**: THE SYSTEM SHALL show an admin per-day question counts (and answer outcome counts) for their tenant
   from the audit log for the last 30 days, without question or answer text. — *Test*: smoke
 - **FR-011**: THE API SHALL allow cross-origin browser calls only from the union of active tenants' allowed websites

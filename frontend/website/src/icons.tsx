@@ -1,5 +1,7 @@
 // Small inline icons (no icon library). Decorative: buttons carry their own aria-label.
 
+import type { CSSProperties } from "react";
+
 const base = {
   width: 18,
   height: 18,
@@ -57,9 +59,39 @@ export const EyeIcon = ({ off }: { off: boolean }) => (
 /** Cubegle Assistant mark: an open "C" around a dot (a person being answered), on a rounded square. */
 export const LogoMark = ({ size = 32 }: { size?: number }) => (
   <svg width={size} height={size} viewBox="0 0 32 32" aria-hidden="true">
-    <rect width="32" height="32" rx="9" fill="var(--c-primary)" />
+    <rect width="32" height="32" rx="8" fill="var(--c-primary)" />
     <path d="M21.5 11.2a7.5 7.5 0 1 0 0 9.6" fill="none" stroke="var(--c-on-primary)"
           strokeWidth="3.2" strokeLinecap="round" />
     <circle cx="16.4" cy="16" r="2.4" fill="var(--c-on-primary)" />
   </svg>
+);
+
+/** Three document pages taking turns at the front (folio.css); `busy` turns them faster. */
+export const FolioPages = ({ size = 44, busy = false }: { size?: number; busy?: boolean }) => (
+  <span className={busy ? "folio-pages folio-busy" : "folio-pages"} aria-hidden="true"
+        style={{ "--size": `${size}px` } as CSSProperties}>
+    <i /><i /><i />
+  </span>
+);
+
+export const DocIcon = () => (
+  <svg {...base}><path d="M7 3h7l5 5v13H7zM14 3v5h5M10 13h6M10 17h6" /></svg>
+);
+export const UsersIcon = () => (
+  <svg {...base}><path d="M9 11a4 4 0 1 0 0-8 4 4 0 0 0 0 8zM2 21c0-4 3-7 7-7s7 3 7 7M16 4a4 4 0 0 1 0 7M18 14c3 1 4 4 4 7" /></svg>
+);
+export const GroupsIcon = () => (
+  <svg {...base}><path d="M4 4h7v7H4zM13 4h7v7h-7zM4 13h7v7H4zM13 13h7v7h-7z" /></svg>
+);
+export const WidgetIcon = () => (
+  <svg {...base}><path d="M4 5h16v11H10l-5 4v-4H4z" /></svg>
+);
+export const UsageIcon = () => (
+  <svg {...base}><path d="M5 20v-9M12 20V4M19 20v-6" /></svg>
+);
+export const UploadIcon = () => (
+  <svg {...base} width={26} height={26}><path d="M12 16V4M7 9l5-5 5 5M4 20h16" /></svg>
+);
+export const SearchIcon = () => (
+  <svg {...base}><path d="M11 4a7 7 0 1 1 0 14 7 7 0 0 1 0-14zM16 16l5 5" /></svg>
 );
